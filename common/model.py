@@ -74,15 +74,25 @@ def mean_std(h, lengths):
 
 
 class TaskModel(nn.Module):
-    def __init__(self, encoder, n_classes, kind, hidden=(256, 256), dropout=0.1, cosine=False):
+    """`anticollapse` (common/anticollapse.py), if given, is evaluated on the encoder's block
+    outputs during training; its loss (0 when it only monitors) and collapse statistics are left
+    in `self.aux_loss` / `self.aux_stats` for the trainer to add and log."""
+
+    def __init__(self, encoder, n_classes, kind, hidden=(256, 256), dropout=0.1, cosine=False, anticollapse=None):
         super().__init__()
         assert kind in ("segment", "utterance")
-        self.encoder, self.kind = encoder, kind
+        self.encoder, self.kind, self.anticollapse = encoder, kind, anticollapse
         d = encoder.cfg.d_model
         self.decoder = MLPDecoder(d if kind == "segment" else 2 * d, n_classes, hidden, dropout, cosine)
+        self.aux_loss, self.aux_stats = None, {}
 
     def forward(self, batch):
-        h, lengths = self.encoder(batch["feats"], batch["lengths"])
+        if self.anticollapse is not None and self.training:
+            h, lengths, layers = self.encoder(batch["feats"], batch["lengths"], return_layers=True)
+            self.aux_loss, self.aux_stats = self.anticollapse(layers, lengths)
+        else:
+            h, lengths = self.encoder(batch["feats"], batch["lengths"])
+            self.aux_loss, self.aux_stats = None, {}
         if self.kind == "segment":
             b = batch["seg_batch"]
             s, e = encoder_span(batch["seg_start"], batch["seg_end"], lengths[b])

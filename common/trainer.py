@@ -78,7 +78,7 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
 
     log = open(run_dir / "log.jsonl", "a")
     step, epoch, best, bad_evals, t0 = 0, 0, -1.0, 0, time.time()
-    running = []
+    running, running_aux, running_stats = [], [], {}
     while step < cfg.max_steps and bad_evals < cfg.patience:
         train_loader.batch_sampler.set_epoch(epoch)
         for batch in train_loader:
@@ -88,13 +88,18 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.startswith("cuda")):
                 logp = model(batch)
             loss = loss_fn(logp.float(), batch["labels"])
+            running.append(loss.item())
+            if model.aux_loss is not None:  # anti-collapse regulariser (common/anticollapse.py)
+                loss = loss + model.aux_loss
+                running_aux.append(model.aux_loss.item())
+                for k, v in model.aux_stats.items():
+                    running_stats.setdefault(k, []).append(v)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, cfg.grad_clip)
             opt.step()
             sched.step()
             step += 1
-            running.append(loss.item())
             if step % cfg.eval_every == 0 or step == cfg.max_steps:
                 pred, target = predict(model, dev_loader, device, cfg.max_eval_batches)
                 dev = report(pred, target, class_names)
@@ -108,12 +113,15 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
                 row = {"step": step, "epoch": epoch, "train_loss": float(np.mean(running)),
                        "lr": sched.get_last_lr()[0], "dev_acc": dev["accuracy"], "dev_macro_f1": dev["macro_f1"],
                        "best": best, "sec": round(time.time() - t0, 1)}
+                if running_aux:
+                    row["train_aux_loss"] = float(np.mean(running_aux))
+                    row.update({k: round(float(np.mean(v)), 4) for k, v in running_stats.items()})
                 if device.startswith("cuda"):
                     row["max_mem_gb"] = round(torch.cuda.max_memory_allocated() / 2 ** 30, 2)
                 log.write(json.dumps(row) + "\n")
                 log.flush()
                 print(row, flush=True)
-                running = []
+                running, running_aux, running_stats = [], [], {}
             if step >= cfg.max_steps or bad_evals >= cfg.patience:
                 break
         epoch += 1

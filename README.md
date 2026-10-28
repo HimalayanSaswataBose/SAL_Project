@@ -107,8 +107,13 @@ python -m tasks.phoneme.train --mode full                    # full-rank baselin
 python -m tasks.phoneme.train --mode head                    # decoder-only random-projection probe
 python -m tasks.place_manner.train --target place --rank 32
 python -m tasks.intonation.train --rank 16 --use-pitch
-python -m tasks.<task>.train --smoke                         # 2-layer encoder, 3 steps, CPU pipeline check
+python -m tasks.phoneme.train --rank 16 --anticollapse vicreg  # + VICReg variance/covariance on every block
+python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 3 steps, pipeline check
 ```
 
 Keep `--encoder-seed` the same for every task so all adapters sit on the same W0; each
 checkpoint stores W0's fingerprint and only the trainable tensors.
+
+Every run logs collapse statistics per regularised block in `log.jsonl` (`b<k>_std`: mean
+per-dimension temporal std, `b<k>_cos`: mean cosine between frames of the same utterance).
+`--anticollapse vicreg` also adds them as a loss (`common/anticollapse.py`; knobs `--ac-*`).

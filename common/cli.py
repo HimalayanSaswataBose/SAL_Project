@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from common.anticollapse import AntiCollapse, default_layers
 from common.lora import configure_encoder
 from common.model import TaskModel
 from common.trainer import TrainConfig
@@ -24,6 +25,13 @@ def parser(task, defaults):
     p.add_argument("--encoder-seed", type=int, default=0, help="seed that defines W0 (keep fixed across tasks)")
     p.add_argument("--seed", type=int, default=0, help="seed for adapters, decoder, dropout, batch order")
     p.add_argument("--use-pitch", action="store_true", help="append log-F0 + voicing channels to the input")
+    p.add_argument("--anticollapse", choices=["none", "vicreg"], default="none",
+                   help="VICReg variance/covariance regulariser on encoder blocks (ignored for --mode head)")
+    p.add_argument("--ac-weight", type=float, default=1.0, help="weight of the anti-collapse loss")
+    p.add_argument("--ac-gamma", type=float, default=0.5, help="target per-dimension temporal std")
+    p.add_argument("--ac-cov", type=float, default=0.04, help="covariance weight relative to variance (VICReg 1:25)")
+    p.add_argument("--ac-uniformity", type=float, default=0.0, help="weight of the uniformity term (0 = off)")
+    p.add_argument("--ac-layers", default="auto", help="blocks to regularise, e.g. 2,4 (auto = quarter depths)")
     p.add_argument("--max-steps", type=int, default=defaults.get("max_steps", 20000))
     p.add_argument("--lr", type=float, default=None, help="default: 1e-3 (lora/head), 3e-4 (full)")
     p.add_argument("--eval-every", type=int, default=defaults.get("eval_every", 1000))
@@ -33,7 +41,7 @@ def parser(task, defaults):
     p.add_argument("--num-workers", type=int, default=4)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--in-memory", action="store_true", help="load features into RAM (needs ~6 GB for train-clean-100)")
-    p.add_argument("--out", default=None, help="run directory (default runs/<task>/<mode>_r<rank>_s<seed>)")
+    p.add_argument("--out", default=None, help="run directory (default runs/<task>/<encoder>/<mode>_r<rank>_s<seed>)")
     p.add_argument("--smoke", action="store_true",
                    help="tiny encoder, a few steps on a few batches: checks the pipeline end to end on CPU")
     return p
@@ -50,17 +58,28 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     rank = args.rank if args.mode == "lora" else None
     configure_encoder(encoder, args.mode, lora_cfg["targets"], rank,
                       None if rank is None else lora_cfg["alpha_per_rank"] * rank, lora_cfg["dropout"])
-    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}))
+    # Always attached: with weight 0 it only monitors collapse (per-block temporal std, frame cosine),
+    # so runs with and without VICReg log the same statistics. A frozen encoder (--mode head) has
+    # nothing to regularise.
+    vicreg = args.anticollapse == "vicreg" and args.mode != "head"
+    layers = (default_layers(encoder.cfg.n_layers) if args.ac_layers == "auto"
+              else tuple(int(x) for x in args.ac_layers.split(",")))
+    ac = AntiCollapse(layers, weight=args.ac_weight if vicreg else 0.0, cov_weight=args.ac_cov,
+                      unif_weight=args.ac_uniformity, gamma=args.ac_gamma)
+    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), anticollapse=ac)
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
                       device=args.device, max_eval_batches=2 if args.smoke else 0)
     name = args.out or ROOT / "runs" / (run_group or task) / args.encoder / (
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
-        + ("_pitch" if args.use_pitch else "") + ("_smoke" if args.smoke else ""))
+        + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
             "encoder": {"name": args.encoder, "seed": args.encoder_seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
-            "seed": args.seed, "use_pitch": args.use_pitch, "decoder": decoder_kw or {}}
+            "seed": args.seed, "use_pitch": args.use_pitch, "decoder": decoder_kw or {},
+            "anticollapse": {"name": "vicreg" if vicreg else "monitor only", "layers": list(ac.layers),
+                             "weight": ac.weight, "gamma": ac.gamma, "var_weight": ac.var_weight,
+                             "cov_weight": ac.cov_weight, "uniformity_weight": ac.unif_weight}}
     return model, cfg, Path(name), info
 
 
