@@ -53,17 +53,18 @@ local `/scratch` are), so the project exists in several places:
 
 | Copy | What it holds |
 |---|---|
-| `/share6/saswata.bose/SAL_Project` | main working tree: code + all data (raw, features, tasks) |
+| `/share6/saswata.bose/SAL_Project` | main working tree for code (commits happen here); its `data/` holds only the 7 tracked provenance files plus symlinks into `~/SAL_Project/data` |
 | `github.com/HimalayanSaswataBose/SAL_Project` (private) | code; pushed through a repo-scoped deploy key |
 | `~/git/SAL_Project.git` | bare git repo in home, readable from every node |
-| **`~/SAL_Project`** | **run training from here on any node**: checkout of the home repo + `data/features`, `data/tasks` (6.6 GB); `runs/` land here too |
-| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | checkout of the home repo + its own `data/features`, `data/tasks` |
+| **`~/SAL_Project`** | **the only copy of the data** (raw 7.4 GB, features 6.5 GB, tasks); run training and precompute from here on any node; `runs/` land here |
+| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | older checkout + its own `data/features`, `data/tasks` (optional fast local copy) |
 
 Code sync: commit in `/share6`, `git push` (one push updates GitHub and the home repo),
-then `git -C ~/SAL_Project pull --ff-only` on the login node; every node sees home. The
-gnode096 scratch copy needs `git pull` from inside an allocation on that node. Data is not
-in git (see `.gitignore`); copy it with rsync to home, or through an allocation with
-`tar -cf - <paths> | srun --jobid=<id> tar -C /scratch/saswata_bose/SAL_Project -xf -`.
+then `git -C ~/SAL_Project pull --ff-only` on the login node; every node sees home.
+Data is not in git (see `.gitignore`). The bulky parts of `/share6/.../data` (features,
+each raw dataset, task `.npz` files, logs) are symlinks into `~/SAL_Project/data`, so both
+trees read and write the same files; the 7 tracked files stay real so git stays clean. If
+precompute ever creates a new data file, create it under `~/SAL_Project` and link it.
 
 Pushing to GitHub needs the passphrase-protected deploy key loaded in an agent whose socket
 is `~/.ssh/agent.sock` (private to the user; `/tmp` is cleaned after 10 days). The key is
@@ -75,6 +76,8 @@ deleted from GitHub when the project ends.
 `soundfile` and `praat-parselmouth` added. On a fresh machine: `pip install -r requirements.txt`.
 
 ## Rebuilding the data (CPU only)
+
+From `~/SAL_Project` (on the login node, or any compute node inside an allocation):
 
 ```
 python -m precompute.download       # ~7.9 GB, every file checked against its published checksum
