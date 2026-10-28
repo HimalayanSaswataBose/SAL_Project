@@ -108,6 +108,7 @@ python -m tasks.phoneme.train --mode head                    # decoder-only rand
 python -m tasks.place_manner.train --target place --rank 32
 python -m tasks.intonation.train --rank 16 --use-pitch
 python -m tasks.phoneme.train --rank 16 --anticollapse vicreg  # + VICReg variance/covariance on every block
+python -m tasks.phoneme.train --rank 16 --ssl masked_recon     # + masked log-mel reconstruction (SSL) on the encoder
 python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 3 steps, pipeline check
 ```
 
@@ -117,3 +118,6 @@ checkpoint stores W0's fingerprint and only the trainable tensors.
 Every run logs collapse statistics per regularised block in `log.jsonl` (`b<k>_std`: mean
 per-dimension temporal std, `b<k>_cos`: mean cosine between frames of the same utterance).
 `--anticollapse vicreg` also adds them as a loss (`common/anticollapse.py`; knobs `--ac-*`).
+`--ssl masked_recon` (`common/ssl.py`; knobs `--ssl-*`) adds a second, masked encoder pass whose
+small head reconstructs the hidden log-mel frames (L1); it trains only the encoder's trainable
+weights and that head, never the task decoder, and roughly doubles encoder compute per step.

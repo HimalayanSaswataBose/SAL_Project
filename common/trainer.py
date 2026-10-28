@@ -69,12 +69,14 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
     n_enc = sum(p.numel() for n, p in model.named_parameters() if n.startswith("encoder.") and ".lora_" not in n)
     n_train_enc = sum(p.numel() for n, p in model.named_parameters() if p.requires_grad and n.startswith("encoder."))
     n_dec = sum(p.numel() for p in model.decoder.parameters())
+    n_aux = sum(p.numel() for n, p in model.named_parameters()  # e.g. the SSL reconstruction head
+                if p.requires_grad and not n.startswith(("encoder.", "decoder.")))
     info = {**run_info, "train_config": asdict(cfg), "encoder_base_params": n_enc,
-            "encoder_trainable_params": n_train_enc, "decoder_params": n_dec,
+            "encoder_trainable_params": n_train_enc, "decoder_params": n_dec, "aux_head_params": n_aux,
             "encoder_trainable_fraction": n_train_enc / n_enc}
     (run_dir / "config.json").write_text(json.dumps(info, indent=1))
-    print(f"trainable: encoder {n_train_enc:,} ({100 * n_train_enc / n_enc:.2f}% of {n_enc:,}), decoder {n_dec:,}",
-          flush=True)
+    print(f"trainable: encoder {n_train_enc:,} ({100 * n_train_enc / n_enc:.2f}% of {n_enc:,}), decoder {n_dec:,}"
+          + (f", auxiliary heads {n_aux:,}" if n_aux else ""), flush=True)
 
     log = open(run_dir / "log.jsonl", "a")
     step, epoch, best, bad_evals, t0 = 0, 0, -1.0, 0, time.time()
@@ -84,12 +86,13 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
         for batch in train_loader:
             batch = to_device(batch, device)
             if augment is not None:
+                batch["feats_clean"] = batch["feats"]  # SSL reconstructs un-augmented frames
                 batch["feats"] = augment(batch["feats"], batch["lengths"])
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.startswith("cuda")):
                 logp = model(batch)
             loss = loss_fn(logp.float(), batch["labels"])
             running.append(loss.item())
-            if model.aux_loss is not None:  # anti-collapse regulariser (common/anticollapse.py)
+            if model.aux_loss is not None:  # anti-collapse and/or SSL objectives (see TaskModel)
                 loss = loss + model.aux_loss
                 running_aux.append(model.aux_loss.item())
                 for k, v in model.aux_stats.items():

@@ -9,6 +9,7 @@ import torch
 from common.anticollapse import AntiCollapse, default_layers
 from common.lora import configure_encoder
 from common.model import TaskModel
+from common.ssl import MaskedReconstruction
 from common.trainer import TrainConfig
 from encoder.build import build_encoder, fingerprint
 from encoder.configs import CONFIGS, DEFAULT
@@ -32,6 +33,11 @@ def parser(task, defaults):
     p.add_argument("--ac-cov", type=float, default=0.04, help="covariance weight relative to variance (VICReg 1:25)")
     p.add_argument("--ac-uniformity", type=float, default=0.0, help="weight of the uniformity term (0 = off)")
     p.add_argument("--ac-layers", default="auto", help="blocks to regularise, e.g. 2,4 (auto = quarter depths)")
+    p.add_argument("--ssl", choices=["none", "masked_recon"], default="none",
+                   help="auxiliary self-supervised loss on the encoder (common/ssl.py; ignored for --mode head)")
+    p.add_argument("--ssl-weight", type=float, default=1.0, help="weight of the SSL loss")
+    p.add_argument("--ssl-mask-prob", type=float, default=0.15, help="fraction of 40 ms encoder frames masked")
+    p.add_argument("--ssl-span", type=int, default=3, help="masked span length in encoder frames (3 = 120 ms)")
     p.add_argument("--max-steps", type=int, default=defaults.get("max_steps", 20000))
     p.add_argument("--lr", type=float, default=None, help="default: 1e-3 (lora/head), 3e-4 (full)")
     p.add_argument("--eval-every", type=int, default=defaults.get("eval_every", 1000))
@@ -66,20 +72,29 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
               else tuple(int(x) for x in args.ac_layers.split(",")))
     ac = AntiCollapse(layers, weight=args.ac_weight if vicreg else 0.0, cov_weight=args.ac_cov,
                       unif_weight=args.ac_uniformity, gamma=args.ac_gamma)
-    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), anticollapse=ac)
+    ssl = None
+    if args.ssl == "masked_recon" and args.mode != "head":  # needs trainable encoder weights
+        with torch.random.fork_rng():  # own RNG stream: the decoder below gets the same init with or without SSL
+            torch.manual_seed(args.seed + 1)
+            ssl = MaskedReconstruction(encoder.cfg.d_model, mask_prob=args.ssl_mask_prob, span=args.ssl_span,
+                                       weight=args.ssl_weight)
+    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), anticollapse=ac, ssl=ssl)
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
                       device=args.device, max_eval_batches=2 if args.smoke else 0)
     name = args.out or ROOT / "runs" / (run_group or task) / args.encoder / (
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
-        + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_smoke" if args.smoke else ""))
+        + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_mrec" if ssl else "")
+        + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
             "encoder": {"name": args.encoder, "seed": args.encoder_seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
             "seed": args.seed, "use_pitch": args.use_pitch, "decoder": decoder_kw or {},
             "anticollapse": {"name": "vicreg" if vicreg else "monitor only", "layers": list(ac.layers),
                              "weight": ac.weight, "gamma": ac.gamma, "var_weight": ac.var_weight,
-                             "cov_weight": ac.cov_weight, "uniformity_weight": ac.unif_weight}}
+                             "cov_weight": ac.cov_weight, "uniformity_weight": ac.unif_weight},
+            "ssl": None if ssl is None else {"name": "masked_recon", "weight": ssl.weight,
+                                             "mask_prob": ssl.mask_prob, "span_frames": ssl.span}}
     return model, cfg, Path(name), info
 
 

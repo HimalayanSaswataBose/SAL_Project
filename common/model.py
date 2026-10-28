@@ -74,25 +74,33 @@ def mean_std(h, lengths):
 
 
 class TaskModel(nn.Module):
-    """`anticollapse` (common/anticollapse.py), if given, is evaluated on the encoder's block
-    outputs during training; its loss (0 when it only monitors) and collapse statistics are left
-    in `self.aux_loss` / `self.aux_stats` for the trainer to add and log."""
+    """Auxiliary objectives, active only in training; their summed loss and statistics are left
+    in `self.aux_loss` / `self.aux_stats` for the trainer to add and log:
+      anticollapse (common/anticollapse.py) on the encoder's block outputs (loss 0 when it only
+                   monitors collapse);
+      ssl          (common/ssl.py) masked reconstruction from a second, masked encoder pass on the
+                   un-augmented features (`batch["feats_clean"]` when the trainer augments)."""
 
-    def __init__(self, encoder, n_classes, kind, hidden=(256, 256), dropout=0.1, cosine=False, anticollapse=None):
+    def __init__(self, encoder, n_classes, kind, hidden=(256, 256), dropout=0.1, cosine=False, anticollapse=None,
+                 ssl=None):
         super().__init__()
         assert kind in ("segment", "utterance")
-        self.encoder, self.kind, self.anticollapse = encoder, kind, anticollapse
+        self.encoder, self.kind, self.anticollapse, self.ssl = encoder, kind, anticollapse, ssl
         d = encoder.cfg.d_model
         self.decoder = MLPDecoder(d if kind == "segment" else 2 * d, n_classes, hidden, dropout, cosine)
         self.aux_loss, self.aux_stats = None, {}
 
     def forward(self, batch):
+        aux, stats = None, {}
         if self.anticollapse is not None and self.training:
             h, lengths, layers = self.encoder(batch["feats"], batch["lengths"], return_layers=True)
-            self.aux_loss, self.aux_stats = self.anticollapse(layers, lengths)
+            aux, stats = self.anticollapse(layers, lengths)
         else:
             h, lengths = self.encoder(batch["feats"], batch["lengths"])
-            self.aux_loss, self.aux_stats = None, {}
+        if self.ssl is not None and self.training:
+            rec, rec_stats = self.ssl(self.encoder, batch.get("feats_clean", batch["feats"]), batch["lengths"])
+            aux, stats = (rec if aux is None else aux + rec), {**stats, **rec_stats}
+        self.aux_loss, self.aux_stats = aux, stats
         if self.kind == "segment":
             b = batch["seg_batch"]
             s, e = encoder_span(batch["seg_start"], batch["seg_end"], lengths[b])
