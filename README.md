@@ -65,8 +65,9 @@ gnode096 scratch copy needs `git pull` from inside an allocation on that node. D
 in git (see `.gitignore`); copy it with rsync to home, or through an allocation with
 `tar -cf - <paths> | srun --jobid=<id> tar -C /scratch/saswata_bose/SAL_Project -xf -`.
 
-Pushing to GitHub needs the deploy key loaded in a time-limited agent:
-`SSH_AUTH_SOCK=/tmp/ssh-$USER/agent.sock ssh-add -t 4h ~/.ssh/github_sal`.
+Pushing to GitHub needs the passphrase-protected deploy key loaded in an agent whose socket
+is `~/.ssh/agent.sock` (private to the user; `/tmp` is cleaned after 10 days). The key is
+deleted from GitHub when the project ends.
 
 ## Environment
 
