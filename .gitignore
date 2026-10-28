@@ -1,0 +1,10 @@
+# Data and runs stay out of git (GBs; rebuilt by precompute/). Small provenance files are kept:
+# download checksums, split definitions (meta.json) and the split/batch audit.
+/data/**
+!/data/**/
+!/data/raw/MANIFEST.json
+!/data/tasks/*/meta.json
+!/data/reports/splits_audit.json
+/runs/
+__pycache__/
+*.pyc

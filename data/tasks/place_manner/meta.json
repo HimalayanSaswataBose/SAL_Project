@@ -1,0 +1,101 @@
+{
+ "manner_classes": [
+  "stop",
+  "affricate",
+  "fricative",
+  "nasal",
+  "liquid",
+  "glide",
+  "vowel"
+ ],
+ "place_classes": [
+  "bilabial",
+  "labiodental",
+  "dental",
+  "alveolar",
+  "postalveolar",
+  "palatal",
+  "velar",
+  "labial-velar",
+  "glottal"
+ ],
+ "voicing_classes": [
+  "voiced",
+  "voiceless"
+ ],
+ "place_note": "place = -1 for vowels (no place of articulation)",
+ "unit": "phone segment",
+ "sources": {
+  "train": "librispeech/train-clean-100",
+  "dev": "librispeech/dev-clean",
+  "test": "librispeech/test-clean"
+ },
+ "counts": {
+  "train": {
+   "manner": {
+    "stop": 677859,
+    "affricate": 36330,
+    "fricative": 648695,
+    "nasal": 397685,
+    "liquid": 285207,
+    "glide": 107785,
+    "vowel": 1374476
+   },
+   "place": {
+    "bilabial": 236182,
+    "labiodental": 136088,
+    "dental": 132436,
+    "alveolar": 1226591,
+    "postalveolar": 67215,
+    "palatal": 24599,
+    "velar": 164105,
+    "labial-velar": 83186,
+    "glottal": 83159
+   }
+  },
+  "dev": {
+   "manner": {
+    "stop": 37004,
+    "affricate": 1979,
+    "fricative": 35843,
+    "nasal": 21622,
+    "liquid": 15962,
+    "glide": 5783,
+    "vowel": 75451
+   },
+   "place": {
+    "bilabial": 12722,
+    "labiodental": 7716,
+    "dental": 7459,
+    "alveolar": 67613,
+    "postalveolar": 3558,
+    "palatal": 1236,
+    "velar": 8917,
+    "labial-velar": 4547,
+    "glottal": 4425
+   }
+  },
+  "test": {
+   "manner": {
+    "stop": 35857,
+    "affricate": 1991,
+    "fricative": 34951,
+    "nasal": 21183,
+    "liquid": 15767,
+    "glide": 5558,
+    "vowel": 74020
+   },
+   "place": {
+    "bilabial": 12460,
+    "labiodental": 7503,
+    "dental": 7287,
+    "alveolar": 66148,
+    "postalveolar": 3654,
+    "palatal": 1407,
+    "velar": 8736,
+    "labial-velar": 4151,
+    "glottal": 3961
+   }
+  }
+ }
+}

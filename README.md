@@ -1,0 +1,82 @@
+# Parameter redundancy in phonetic representation
+
+A Conformer encoder (~100M parameters) is initialised at random and **frozen** (W0). For each
+of five tasks, a separate set of LoRA adapters and a small MLP decoder are trained on top of
+the same W0. English only.
+
+| Task | Unit | Classes | Train / dev / test | Split rule |
+|---|---|---|---|---|
+| `phoneme` | phone segment | 39 ARPAbet | 3,528,037 / 193,644 / 189,327 | LibriSpeech train-clean-100 / dev-clean / test-clean (speaker-disjoint) |
+| `place_manner` | phone segment | 7 manner, 9 place (consonants), 2 voicing | same segments | same |
+| `intonation` | pause-delimited phrase | fall / level / rise | 102,757 / 5,229 / 5,494 | same; train is 67% fall, 10% level, 23% rise |
+| `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 (+1,056 RAVDESS) | CREMA-D by actor, 5M+5F dev and test |
+| `speaker_id` | utterance | 209 speakers | 14,829 / 1,045 / 4,180 | 20 test utterances per speaker from a held-out chapter (other session) |
+
+`python -m precompute.audit` confirms: no speaker/actor overlap between splits, no speaker-ID test
+session in training, class mix shifts at most 1.3 points between train and test, and samplers
+put ~17-35 speakers in every batch (storage order would give ~1).
+
+## Layout
+
+```
+encoder/      Conformer architecture (conformer.py), ~100M size options (configs.py),
+              deterministic W0 from a seed + fingerprint (build.py)
+tasks/<task>/ train.py (data, sampler, pooling, augmentation), lora.py (adapter settings), loss.py
+common/       task-agnostic pieces: LoRA layer, MLP decoder + pooling, datasets, samplers,
+              SpecAugment, metrics, training loop, CLI
+precompute/   download.py -> features.py -> labels.py -> audit.py
+data/raw/       archives exactly as downloaded (never extracted: /share6 has a 10k-file quota)
+data/features/  fbank.npy, pitch.npy, index.parquet, stats.json per corpus split
+data/tasks/     <task>/{train,dev,test}.npz + meta.json (labels, splits, rules, counts)
+data/reports/   download/feature logs, splits_audit.json
+runs/           <task>/<mode>_r<rank>_s<seed>/{config.json, log.jsonl, best.pt, results.json}
+```
+
+## Encoder sizes (`python -m encoder.configs`)
+
+| Name | d | Layers | Heads | Params | LoRA r=16 / r=64 (attn) | Activations per input frame* |
+|---|---|---|---|---|---|---|
+| d384_L28 | 384 | 28 | 6 | 98.1M | 1.40% / 5.61% | 0.39 MB |
+| d448_L21 | 448 | 21 | 7 | 100.3M | 1.20% / 4.80% | - |
+| **d512_L16** (default) | 512 | 16 | 8 | 100.1M | 1.05% / 4.19% | 0.29 MB (full rank 0.35 MB) |
+| d640_L10 | 640 | 10 | 10 | 98.3M | 0.83% / 3.33% | 0.24 MB |
+| d768_L7 | 768 | 7 | 12 | 99.6M | 0.69% / 2.76% | 0.21 MB |
+
+\*bf16 activations kept for backward, from `python -m encoder.memcheck` (CPU estimate). On a 12 GB
+RTX 3080 Ti, d512_L16 fits 24k input frames per batch with LoRA (~7.9 GB) and 16k at full rank.
+Adding feed-forward targets (`TARGETS["attn+ffn"]`) multiplies the LoRA fraction by ~3.5.
+
+## Compute nodes
+
+`/share6` is **not mounted on the ihub compute nodes** (home, `/share7`, `/software` and the
+local `/scratch` are). The node working copy lives at `/scratch/saswata_bose/SAL_Project` on
+gnode096 (local disk). Code and data are synced to it through an allocation:
+`tar -cf - <paths> | srun --jobid=<id> tar -C /scratch/saswata_bose/SAL_Project -xf -`.
+
+## Environment
+
+`~/.venvs/sal` is a venv on top of `~/miniconda3/envs/apnea` (torch 2.6 + CUDA 12.4) with
+`soundfile` and `praat-parselmouth` added. On a fresh machine: `pip install -r requirements.txt`.
+
+## Rebuilding the data (CPU only)
+
+```
+python -m precompute.download       # ~7.9 GB, every file checked against its published checksum
+python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad ravdess librispeech:train-clean-100
+python -m precompute.labels         # task tables + splits
+python -m precompute.audit          # leakage / balance report -> data/reports/splits_audit.json
+```
+
+## Training (GPU)
+
+```
+python -m tasks.phoneme.train --mode lora --rank 16          # LoRA on frozen W0
+python -m tasks.phoneme.train --mode full                    # full-rank baseline from the same W0
+python -m tasks.phoneme.train --mode head                    # decoder-only random-projection probe
+python -m tasks.place_manner.train --target place --rank 32
+python -m tasks.intonation.train --rank 16 --use-pitch
+python -m tasks.<task>.train --smoke                         # 2-layer encoder, 3 steps, CPU pipeline check
+```
+
+Keep `--encoder-seed` the same for every task so all adapters sit on the same W0; each
+checkpoint stores W0's fingerprint and only the trainable tensors.

@@ -1,0 +1,83 @@
+"""Command-line options and setup shared by every task's train.py."""
+import argparse
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from common.lora import configure_encoder
+from common.model import TaskModel
+from common.trainer import TrainConfig
+from encoder.build import build_encoder, fingerprint
+from encoder.configs import CONFIGS, DEFAULT
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def parser(task, defaults):
+    p = argparse.ArgumentParser(description=f"Train the {task} task on the frozen random Conformer.")
+    p.add_argument("--mode", choices=["lora", "full", "head"], default="lora",
+                   help="lora: adapters on frozen W0; full: full-rank baseline; head: decoder-only probe")
+    p.add_argument("--rank", type=int, default=16)
+    p.add_argument("--encoder", default=DEFAULT, choices=[*CONFIGS, "smoke"])
+    p.add_argument("--encoder-seed", type=int, default=0, help="seed that defines W0 (keep fixed across tasks)")
+    p.add_argument("--seed", type=int, default=0, help="seed for adapters, decoder, dropout, batch order")
+    p.add_argument("--use-pitch", action="store_true", help="append log-F0 + voicing channels to the input")
+    p.add_argument("--max-steps", type=int, default=defaults.get("max_steps", 20000))
+    p.add_argument("--lr", type=float, default=None, help="default: 1e-3 (lora/head), 3e-4 (full)")
+    p.add_argument("--eval-every", type=int, default=defaults.get("eval_every", 1000))
+    p.add_argument("--patience", type=int, default=5)
+    p.add_argument("--max-frames", type=int, default=None,
+                   help="padded input frames per training batch (segment tasks; default 24000, 16000 for full)")
+    p.add_argument("--num-workers", type=int, default=4)
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--in-memory", action="store_true", help="load features into RAM (needs ~6 GB for train-clean-100)")
+    p.add_argument("--out", default=None, help="run directory (default runs/<task>/<mode>_r<rank>_s<seed>)")
+    p.add_argument("--smoke", action="store_true",
+                   help="tiny encoder, a few steps on a few batches: checks the pipeline end to end on CPU")
+    return p
+
+
+def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decoder_kw=None):
+    if args.smoke:
+        args.encoder, args.max_steps, args.eval_every, args.num_workers = "smoke", 3, 3, 0
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    encoder = build_encoder(args.encoder, seed=args.encoder_seed, in_dim=feat_dim)
+    w0 = fingerprint(encoder)
+    torch.manual_seed(args.seed)
+    rank = args.rank if args.mode == "lora" else None
+    configure_encoder(encoder, args.mode, lora_cfg["targets"], rank,
+                      None if rank is None else lora_cfg["alpha_per_rank"] * rank, lora_cfg["dropout"])
+    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}))
+    lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
+    cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
+                      device=args.device, max_eval_batches=2 if args.smoke else 0)
+    name = args.out or ROOT / "runs" / (run_group or task) / (
+        f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
+        + ("_pitch" if args.use_pitch else "") + ("_smoke" if args.smoke else ""))
+    info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
+            "encoder": {"name": args.encoder, "seed": args.encoder_seed, "in_dim": feat_dim,
+                        "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
+            "seed": args.seed, "use_pitch": args.use_pitch, "decoder": decoder_kw or {}}
+    return model, cfg, Path(name), info
+
+
+def train_frames(args):
+    """Frame budget per training batch. encoder.memcheck (d512_L16, bf16) measured ~0.29 MB of
+    saved activations per input frame for LoRA and ~0.35 MB + 1.5 GB of states for full rank,
+    so 24k frames (~7.9 GB) fits a 12 GB RTX 3080 Ti for LoRA/head and 16k (~7.7 GB) for full."""
+    return args.max_frames or (16000 if args.mode == "full" else 24000)
+
+
+def loader(dataset, batch_sampler, collate, args):
+    return torch.utils.data.DataLoader(dataset, batch_sampler=batch_sampler, collate_fn=collate,
+                                       num_workers=args.num_workers, pin_memory=args.device.startswith("cuda"))
+
+
+def class_weights(labels, n_classes, power=0.5):
+    """Inverse-frequency^power weights from training labels, normalised to mean 1."""
+    c = np.bincount(labels, minlength=n_classes).astype(np.float64)
+    w = np.where(c > 0, np.maximum(c, 1) ** -power, 0.0)
+    return torch.tensor(w / w[c > 0].mean(), dtype=torch.float32)

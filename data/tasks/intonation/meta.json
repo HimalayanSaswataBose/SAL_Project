@@ -1,0 +1,53 @@
+{
+ "classes": [
+  "fall",
+  "level",
+  "rise"
+ ],
+ "unit": "pause-delimited phrase",
+ "rule": {
+  "pause_s": 0.15,
+  "final_window_ms": 300,
+  "min_voiced_frames": 10,
+  "rise_fall_st": 1.0,
+  "level_st": 0.5,
+  "max_crop_s": 8.0,
+  "f0": "two-pass speaker-adaptive Praat (precompute/pitch.py), 5-point median filter"
+ },
+ "sources": {
+  "train": "librispeech/train-clean-100",
+  "dev": "librispeech/dev-clean",
+  "test": "librispeech/test-clean"
+ },
+ "counts": {
+  "train": {
+   "fall": 69009,
+   "level": 9809,
+   "rise": 23939
+  },
+  "dev": {
+   "fall": 3646,
+   "level": 507,
+   "rise": 1076
+  },
+  "test": {
+   "fall": 3761,
+   "level": 514,
+   "rise": 1219
+  }
+ },
+ "dropped": {
+  "train": {
+   "unvoiced_end": 5204,
+   "ambiguous": 9179
+  },
+  "dev": {
+   "unvoiced_end": 240,
+   "ambiguous": 505
+  },
+  "test": {
+   "unvoiced_end": 194,
+   "ambiguous": 495
+  }
+ }
+}

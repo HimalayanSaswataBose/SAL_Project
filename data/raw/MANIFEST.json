@@ -1,0 +1,93 @@
+{
+ "data/raw/librispeech_ipapack/train-clean-100/cuts.000000.jsonl.gz": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/train-clean-100/cuts.000000.jsonl.gz",
+  "bytes": 8628862,
+  "algo": "sha256",
+  "digest": "16118bd1c307319ac901156c4d8e73a57f8019759fce094c3aad197f38cc238d",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_ipapack/train-clean-100/recording.000000.tar": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/train-clean-100/recording.000000.tar",
+  "bytes": 6473748480,
+  "algo": "sha256",
+  "digest": "f668ecaaae713a622246b7f2effb175950e5e29740580e9f17b24b8a6943a09f",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_ipapack/dev-clean/cuts.000000.jsonl.gz": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/dev-clean/cuts.000000.jsonl.gz",
+  "bytes": 555062,
+  "algo": "sha256",
+  "digest": "3f74ee842264b072792257f1a6c4e67233b7fab338e369a0d550b41ca66d1478",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_ipapack/dev-clean/recording.000000.tar": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/dev-clean/recording.000000.tar",
+  "bytes": 344309760,
+  "algo": "sha256",
+  "digest": "53bd4b2d95a7ba72339092882abba5087a6d482819f1ac2f549439e2a491462c",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_ipapack/test-clean/cuts.000000.jsonl.gz": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/test-clean/cuts.000000.jsonl.gz",
+  "bytes": 537279,
+  "algo": "sha256",
+  "digest": "b7fd7c1dc89bdcddb0f1d53d8da8ea22e57f00a4f7e26b3670cad80323724712",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_ipapack/test-clean/recording.000000.tar": {
+  "url": "https://huggingface.co/datasets/anyspeech/ipapack_plus_2/resolve/main/librispeech_shar/test-clean/recording.000000.tar",
+  "bytes": 352808960,
+  "algo": "sha256",
+  "digest": "a446d82903ad41cca22e83d08b38c6eb78fd81958fbda8b4900be38106bff9ae",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_mfa/train-clean-100.parquet": {
+  "url": "https://huggingface.co/datasets/anyspeech/librispeech_MFA_alignments/resolve/main/data/train.clean.100-00000-of-00001-5b3234239fcb3b9d.parquet",
+  "bytes": 14439951,
+  "algo": "sha256",
+  "digest": "538fe52d4f09dcfeafa0b3ced2b433df3e3fb84cddaf0e0006fd984d0c2a7ddd",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_mfa/dev-clean.parquet": {
+  "url": "https://huggingface.co/datasets/anyspeech/librispeech_MFA_alignments/resolve/main/data/dev.clean-00000-of-00001-2989bd68edb9ffdb.parquet",
+  "bytes": 907793,
+  "algo": "sha256",
+  "digest": "5d5bcfa30987964fb0ac738a13850ccab5907264b121d45befb6b8fd7cc71b7a",
+  "verified_against_published": true
+ },
+ "data/raw/librispeech_mfa/test-clean.parquet": {
+  "url": "https://huggingface.co/datasets/anyspeech/librispeech_MFA_alignments/resolve/main/data/test.clean-00000-of-00001-35bbc6f2952efd6e.parquet",
+  "bytes": 893549,
+  "algo": "sha256",
+  "digest": "2bec8c95a587f55edd6ddfd57074bd445b24eb0909554b7ab6d14ec58f9e312c",
+  "verified_against_published": true
+ },
+ "data/raw/cremad/crema-d.zip": {
+  "url": "https://huggingface.co/datasets/confit/cremad/resolve/main/crema-d.zip",
+  "bytes": 473324524,
+  "algo": "sha256",
+  "digest": "86091616af4b388b306b0c68c38c95023e9064aa4a704768663f368e7b87ca87",
+  "verified_against_published": true
+ },
+ "data/raw/ravdess/Audio_Speech_Actors_01-24.zip": {
+  "url": "https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1",
+  "bytes": 208468073,
+  "algo": "md5",
+  "digest": "bc696df654c87fed845eb13823edef8a",
+  "verified_against_published": true
+ },
+ "data/raw/cremad/CREMA-D-master.zip": {
+  "url": "https://codeload.github.com/CheyneyComputerScience/CREMA-D/zip/refs/heads/master",
+  "bytes": 23391827,
+  "algo": "sha256",
+  "digest": "80a805c5c9c089aab9c3739c5155edf21b6581447afd206727fb7a1a75fc9389",
+  "verified_against_published": false
+ },
+ "data/raw/librispeech_meta/raw-metadata.tar.gz": {
+  "url": "https://www.openslr.org/resources/12/raw-metadata.tar.gz",
+  "bytes": 33373768,
+  "algo": "sha256",
+  "digest": "0515c9b9eb7b25b5f102942cef65aa8b532b47cb17edf85dd90e255cb4fbe20d",
+  "verified_against_published": false
+ }
+}
