@@ -54,13 +54,19 @@ local `/scratch` are), so the project exists in several places:
 | Copy | What it holds |
 |---|---|
 | `/share6/saswata.bose/SAL_Project` | main working tree: code + all data (raw, features, tasks) |
+| `github.com/HimalayanSaswataBose/SAL_Project` (private) | code; pushed through a repo-scoped deploy key |
 | `~/git/SAL_Project.git` | bare git repo in home, readable from every node |
-| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | git checkout of the home repo + `data/features`, `data/tasks` |
+| **`~/SAL_Project`** | **run training from here on any node**: checkout of the home repo + `data/features`, `data/tasks` (6.6 GB); `runs/` land here too |
+| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | checkout of the home repo + its own `data/features`, `data/tasks` |
 
-Code sync: commit on the login node, `git push`, then inside an allocation on the node
-`git -C /scratch/saswata_bose/SAL_Project pull --ff-only`. Data is not in git (see
-`.gitignore`); copy it through an allocation with
+Code sync: commit in `/share6`, `git push` (one push updates GitHub and the home repo),
+then `git -C ~/SAL_Project pull --ff-only` on the login node; every node sees home. The
+gnode096 scratch copy needs `git pull` from inside an allocation on that node. Data is not
+in git (see `.gitignore`); copy it with rsync to home, or through an allocation with
 `tar -cf - <paths> | srun --jobid=<id> tar -C /scratch/saswata_bose/SAL_Project -xf -`.
+
+Pushing to GitHub needs the deploy key loaded in a time-limited agent:
+`SSH_AUTH_SOCK=/tmp/ssh-$USER/agent.sock ssh-add -t 4h ~/.ssh/github_sal`.
 
 ## Environment
 
@@ -77,6 +83,8 @@ python -m precompute.audit          # leakage / balance report -> data/reports/s
 ```
 
 ## Training (GPU)
+
+From `~/SAL_Project` (visible on every node) with `~/.venvs/sal/bin/python`:
 
 ```
 python -m tasks.phoneme.train --mode lora --rank 16          # LoRA on frozen W0
