@@ -46,11 +46,20 @@ runs/           <task>/<mode>_r<rank>_s<seed>/{config.json, log.jsonl, best.pt, 
 RTX 3080 Ti, d512_L16 fits 24k input frames per batch with LoRA (~7.9 GB) and 16k at full rank.
 Adding feed-forward targets (`TARGETS["attn+ffn"]`) multiplies the LoRA fraction by ~3.5.
 
-## Compute nodes
+## Compute nodes and copies
 
 `/share6` is **not mounted on the ihub compute nodes** (home, `/share7`, `/software` and the
-local `/scratch` are). The node working copy lives at `/scratch/saswata_bose/SAL_Project` on
-gnode096 (local disk). Code and data are synced to it through an allocation:
+local `/scratch` are), so the project exists in several places:
+
+| Copy | What it holds |
+|---|---|
+| `/share6/saswata.bose/SAL_Project` | main working tree: code + all data (raw, features, tasks) |
+| `~/git/SAL_Project.git` | bare git repo in home, readable from every node |
+| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | git checkout of the home repo + `data/features`, `data/tasks` |
+
+Code sync: commit on the login node, `git push`, then inside an allocation on the node
+`git -C /scratch/saswata_bose/SAL_Project pull --ff-only`. Data is not in git (see
+`.gitignore`); copy it through an allocation with
 `tar -cf - <paths> | srun --jobid=<id> tar -C /scratch/saswata_bose/SAL_Project -xf -`.
 
 ## Environment
