@@ -54,7 +54,7 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
                       device=args.device, max_eval_batches=2 if args.smoke else 0)
-    name = args.out or ROOT / "runs" / (run_group or task) / (
+    name = args.out or ROOT / "runs" / (run_group or task) / args.encoder / (
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
         + ("_pitch" if args.use_pitch else "") + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
@@ -67,7 +67,8 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
 def train_frames(args):
     """Frame budget per training batch. encoder.memcheck (d512_L16, bf16) measured ~0.29 MB of
     saved activations per input frame for LoRA and ~0.35 MB + 1.5 GB of states for full rank,
-    so 24k frames (~7.9 GB) fits a 12 GB RTX 3080 Ti for LoRA/head and 16k (~7.7 GB) for full."""
+    so 24k frames (~7.9 GB) fits a 12 GB RTX 3080 Ti for LoRA/head and 16k (~7.7 GB) for full;
+    the first d512_L16 LoRA run peaked at 4.4 GB. Shallower, wider configs need less per frame."""
     return args.max_frames or (16000 if args.mode == "full" else 24000)
 
 

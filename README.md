@@ -29,21 +29,32 @@ data/raw/       archives exactly as downloaded (never extracted: /share6 has a 1
 data/features/  fbank.npy, pitch.npy, index.parquet, stats.json per corpus split
 data/tasks/     <task>/{train,dev,test}.npz + meta.json (labels, splits, rules, counts)
 data/reports/   download/feature logs, splits_audit.json
-runs/           <task>/<mode>_r<rank>_s<seed>/{config.json, log.jsonl, best.pt, results.json}
+runs/           <task>/<encoder>/<mode>_r<rank>_s<seed>/{config.json, log.jsonl, best.pt, results.json}
 ```
 
 ## Encoder sizes (`python -m encoder.configs`)
 
-| Name | d | Layers | Heads | Params | LoRA r=16 / r=64 (attn) | Activations per input frame* |
+| Name | d | Layers | Heads | Params | LoRA r=16 / r=64 (attn) | Last-block probe F1* |
 |---|---|---|---|---|---|---|
-| d384_L28 | 384 | 28 | 6 | 98.1M | 1.40% / 5.61% | 0.39 MB |
+| d384_L28 | 384 | 28 | 6 | 98.1M | 1.40% / 5.61% | - |
 | d448_L21 | 448 | 21 | 7 | 100.3M | 1.20% / 4.80% | - |
-| **d512_L16** (default) | 512 | 16 | 8 | 100.1M | 1.05% / 4.19% | 0.29 MB (full rank 0.35 MB) |
-| d640_L10 | 640 | 10 | 10 | 98.3M | 0.83% / 3.33% | 0.24 MB |
-| d768_L7 | 768 | 7 | 12 | 99.6M | 0.69% / 2.76% | 0.21 MB |
+| d512_L16 | 512 | 16 | 8 | 100.1M | 1.05% / 4.19% | 0.03 (collapsed) |
+| d640_L10 | 640 | 10 | 10 | 98.3M | 0.83% / 3.33% | - |
+| d768_L7 | 768 | 7 | 12 | 99.6M | 0.69% / 2.76% | 0.32 |
+| d896_L5 | 896 | 5 | 14 | 97.5M | 0.59% / 2.35% | 0.37 |
+| **d1024_L4** (default) | 1024 | 4 | 16 | 102.3M | 0.51% / 2.05% | 0.38 |
+| d1152_L3 | 1152 | 3 | 18 | 98.0M | 0.45% / 1.81% | 0.40 |
+| d1408_L2 | 1408 | 2 | 22 | 98.8M | 0.36% / 1.46% | 0.42 |
 
-\*bf16 activations kept for backward, from `python -m encoder.memcheck` (CPU estimate). On a 12 GB
-RTX 3080 Ti, d512_L16 fits 24k input frames per batch with LoRA (~7.9 GB) and 16k at full rank.
+\*Linear probe (dev macro-F1, 39 phones) on segment-mean features from the last block of the
+frozen random encoder, standard init; the input filterbank gives 0.23 and the best single
+random block ~0.44. Deep random stacks collapse: each block averages frames over time, so
+by block 16 of d512_L16 frames within an utterance are ~99% identical (cosine) and the first
+d512_L16 phoneme run stayed at chance. Hence the shallow, wide default.
+
+Memory: `python -m encoder.memcheck` estimated ~0.29 MB of bf16 activations per input frame
+for d512_L16 (LoRA); shallower, wider encoders need less per frame (activations scale with
+depth x width), so 24k input frames per batch fit a 12 GB RTX 3080 Ti comfortably.
 Adding feed-forward targets (`TARGETS["attn+ffn"]`) multiplies the LoRA fraction by ~3.5.
 
 ## Compute nodes and copies

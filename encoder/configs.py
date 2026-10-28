@@ -4,6 +4,12 @@
 
 Every option uses 64-dim attention heads, a 4x FFN, kernel 31 and a 256-channel
 subsampling front end, so the options differ only in depth versus width.
+
+Depth matters for a frozen random encoder: each random block averages frames over time
+(near-uniform attention, wide depthwise convolution), so deep stacks collapse. Linear-probe
+dev macro-F1 on phone segments from the last block, standard init (input fbank: 0.23):
+d512_L16 0.03, d768_L7 0.32, d896_L5 0.37, d1024_L4 0.38, d1152_L3 0.40, d1408_L2 0.42.
+The default trades the last bit of retention for four blocks to analyse layer by layer.
 """
 from .conformer import ConformerConfig
 
@@ -13,8 +19,12 @@ CONFIGS = {
     "d512_L16": ConformerConfig(d_model=512, n_layers=16, n_heads=8),
     "d640_L10": ConformerConfig(d_model=640, n_layers=10, n_heads=10),
     "d768_L7": ConformerConfig(d_model=768, n_layers=7, n_heads=12),
+    "d896_L5": ConformerConfig(d_model=896, n_layers=5, n_heads=14),
+    "d1024_L4": ConformerConfig(d_model=1024, n_layers=4, n_heads=16),
+    "d1152_L3": ConformerConfig(d_model=1152, n_layers=3, n_heads=18),
+    "d1408_L2": ConformerConfig(d_model=1408, n_layers=2, n_heads=22),
 }
-DEFAULT = "d512_L16"
+DEFAULT = "d1024_L4"
 
 # Not an experiment size: a 2-layer model for `--smoke` pipeline checks on the login node.
 SMOKE = ConformerConfig(d_model=64, n_layers=2, n_heads=2, subsample_channels=32)
