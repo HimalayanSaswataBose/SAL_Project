@@ -115,6 +115,23 @@ python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 
 Keep `--encoder-seed` the same for every task so all adapters sit on the same W0; each
 checkpoint stores W0's fingerprint and only the trainable tensors.
 
+### Rank sweep
+
+`tasks/sweep.py` runs one task's 16 runs, LoRA ranks 8/16/32/64 x {base, VICReg, SSL,
+SSL+VICReg}, as a queue on the GPUs of the current allocation (two runs per GPU, heaviest first).
+Launch one task at a time:
+
+```
+python -m tasks.sweep emotion --dry-run    # plan + what is done (works on the login node)
+python -m tasks.sweep emotion              # inside a GPU allocation
+python -m tasks.sweep emotion --report     # test macro-F1, conditions x ranks
+```
+
+Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,
+`intonation`, `emotion`, `speaker_id`. Every run keeps the task's own defaults (steps, eval
+cadence, batches, loss). Finished runs are skipped, so relaunching after a session timeout
+resumes the sweep; unfinished runs restart from scratch.
+
 Every run logs collapse statistics per regularised block in `log.jsonl` (`b<k>_std`: mean
 per-dimension temporal std, `b<k>_cos`: mean cosine between frames of the same utterance).
 `--anticollapse vicreg` also adds them as a loss (`common/anticollapse.py`; knobs `--ac-*`).
