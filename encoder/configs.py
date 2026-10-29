@@ -65,7 +65,7 @@ def lora_params(cfg: ConformerConfig, rank, targets="attn"):
 def main():
     from .conformer import Conformer
 
-    ranks = [8, 16, 32, 64]
+    ranks = [8, 16, 32, 64, 128, 256]
     print(f"{'name':10s} {'d':>4s} {'L':>3s} {'heads':>5s} {'params':>13s}  "
           + "  ".join(f"r={r:<2d} attn / attn+ffn" for r in ranks))
     for name, cfg in CONFIGS.items():

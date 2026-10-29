@@ -1,4 +1,4 @@
-"""Rank sweep for one task: LoRA ranks x {base, VICReg, SSL, SSL+VICReg}, queued on the node's GPUs.
+"""Rank sweep for one task: LoRA ranks 8-256 x {base, VICReg, SSL, SSL+VICReg} (24 runs), queued on the node's GPUs.
 
     python -m tasks.sweep emotion                  # inside a GPU allocation, from ~/SAL_Project
     python -m tasks.sweep place_manner:place       # place_manner needs its target
@@ -29,6 +29,10 @@ changes everything. The data-worker count is fixed (3) rather than derived from 
 training crops are drawn per worker. GPU kernels are not bitwise deterministic, so reruns of
 a seed agree closely but not exactly. Replicates use other --seed values (run names end _s<seed>).
 
+--deadline (the session's end, unix time) stops the sweep from starting runs that would not finish
+in time, judged by the longest finished run of the same kind (SSL or not) from this task; those
+runs are left for the next session and the sweep exits with code 3.
+
 Each GPU runs --lanes runs at once. Two fit a 12 GB card: SSL+VICReg, the heaviest condition,
 peaks at ~4.5 GB on phoneme batches (24k frames), and the other tasks' batches are no larger
 (<= 19.2k frames). The queue starts the heaviest runs first (SSL, high rank) so cheap ones fill
@@ -47,7 +51,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RANKS = (8, 16, 32, 64)
+RANKS = (8, 16, 32, 64, 128, 256)
+EXIT_DEFERRED = 3  # some runs were left for the next session because of --deadline
 CONDITIONS = {  # name -> (train.py flags, run-name suffix as built in common/cli.py)
     "base": ([], ""),
     "vicreg": (["--anticollapse", "vicreg"], "_vicreg"),
@@ -122,7 +127,20 @@ def mirror(job, final=False):
     (job["mirror"] / "location.txt").write_text(f"{socket.gethostname()}:{job['out']}\n")
 
 
-def lane(device, todo, workers, failed):
+def kind(job):
+    return "ssl" if "ssl" in job["cond"] else "base"
+
+
+def run_seconds(job):
+    """Wall time of a finished run (its log's last `sec`), or None."""
+    res = results_file(job)
+    log_file = res.parent / "log.jsonl" if res else None
+    if log_file is None or not log_file.exists() or not log_file.read_text().strip():
+        return None
+    return json.loads(log_file.read_text().strip().splitlines()[-1])["sec"]
+
+
+def lane(device, todo, workers, state):
     env = {**os.environ, "OMP_NUM_THREADS": "1"}
     if device != "cpu":
         env["CUDA_VISIBLE_DEVICES"] = device
@@ -131,6 +149,14 @@ def lane(device, todo, workers, failed):
             job = todo.get_nowait()
         except queue.Empty:
             return
+        # --deadline (end of the GPU session): do not start a run if finished runs of its kind, or
+        # failing that SSL runs (the slower kind), took longer than the time left.
+        took = state["took"].get(kind(job)) or state["took"].get("ssl")
+        if state["deadline"] and took and time.time() + took > state["deadline"]:
+            state["deferred"].append(job["out"].name)
+            log(f"defer {job['out'].name}: ~{took / 60:.0f} min needed, "
+                f"{max(0, state['deadline'] - time.time()) / 60:.0f} min left before the deadline")
+            continue
         out, t0 = job["out"], time.time()
         stamp = time.strftime("%m%d%H%M%S")
         for d in copies(job):
@@ -150,7 +176,9 @@ def lane(device, todo, workers, failed):
         rc = proc.returncode
         mirror(job, final=True)
         if rc:
-            failed.append(out.name)
+            state["failed"].append(out.name)
+        else:
+            state["took"][kind(job)] = max(state["took"].get(kind(job), 0), time.time() - t0)
         log(f"end   {out.name} exit {rc} ({(time.time() - t0) / 60:.0f} min)")
 
 
@@ -190,6 +218,9 @@ def main():
                    help="data workers per run; fixed because training crops are drawn per worker")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="restart unfinished runs even if written to recently")
+    p.add_argument("--deadline", type=float, default=None,
+                   help=f"unix time (end of the GPU session): runs that would not finish by then are not "
+                        f"started; exit code {EXIT_DEFERRED} if any were left")
     p.add_argument("--report", action="store_true")
     p.add_argument("--smoke", action="store_true", help="tiny encoder, 3 steps per run, on CPU, under <runs>/_smoke")
     args = p.parse_args()
@@ -224,13 +255,22 @@ def main():
     q, failed = queue.Queue(), []
     for j in todo:
         q.put(j)
-    threads = [threading.Thread(target=lane, args=(d, q, workers, failed)) for d in lanes]
+    took = {}  # longest wall time of a finished run, by kind; seeded from this task's earlier runs
+    full = argparse.Namespace(**{**vars(args), "conditions": list(CONDITIONS), "ranks": list(RANKS)})
+    for j in plan(full):  # every condition and rank of this task, whatever --conditions/--ranks select
+        sec = run_seconds(j)
+        if sec:
+            took[kind(j)] = max(took.get(kind(j), 0), sec + 120)  # + test evaluation and start-up
+    state = {"failed": failed, "deferred": [], "took": took, "deadline": args.deadline}
+    threads = [threading.Thread(target=lane, args=(d, q, workers, state)) for d in lanes]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    log(f"{args.task}: sweep finished, {len(failed)} failed" + (f": {', '.join(failed)}" if failed else ""))
-    sys.exit(1 if failed else 0)
+    deferred = state["deferred"]
+    log(f"{args.task}: sweep finished, {len(failed)} failed" + (f": {', '.join(failed)}" if failed else "")
+        + (f", {len(deferred)} deferred to the next session" if deferred else ""))
+    sys.exit(1 if failed else EXIT_DEFERRED if deferred else 0)
 
 
 if __name__ == "__main__":
