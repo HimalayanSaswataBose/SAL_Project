@@ -43,17 +43,20 @@ class Spectrum:
         if self.n < 2:
             return None
         mean = self.sum / self.n
-        cov = (self.gram / self.n - torch.outer(mean, mean)).double()
+        cov = (self.gram / self.n - torch.outer(mean, mean)).double().cpu()  # see lora_effective_ranks
         return effective_rank(torch.linalg.eigvalsh(cov).clamp(min=0).sqrt())
 
 
 @torch.no_grad()
 def lora_effective_ranks(model):
     """{module name: effective rank of dW = B A} (0 while B is still zero). The singular values of
-    B A are those of the small core R_B R_A^T from the QR factors B = Q_B R_B, A^T = Q_A R_A."""
+    B A are those of the small core R_B R_A^T from the QR factors B = Q_B R_B, A^T = Q_A R_A.
+    All decompositions run on the CPU (~1 s per epoch): on the GPU, cuSOLVER creates its handle on
+    first use, and that fails (CUSOLVER_STATUS_INTERNAL_ERROR) when another run on the same GPU holds
+    most of its memory, which killed a pilot run at its first epoch end."""
     out = {}
     for name, m in lora_modules(model).items():
-        rb = torch.linalg.qr(m.lora_B.float())[1]
-        ra = torch.linalg.qr(m.lora_A.float().T)[1]
+        rb = torch.linalg.qr(m.lora_B.detach().double().cpu())[1]
+        ra = torch.linalg.qr(m.lora_A.detach().double().cpu().T)[1]
         out[name] = effective_rank(torch.linalg.svdvals(rb @ ra.T))
     return out
