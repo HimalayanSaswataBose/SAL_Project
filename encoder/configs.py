@@ -11,6 +11,8 @@ dev macro-F1 on phone segments from the last block, standard init (input fbank: 
 d512_L16 0.03, d768_L7 0.32, d896_L5 0.37, d1024_L4 0.38, d1152_L3 0.40, d1408_L2 0.42.
 The default trades the last bit of retention for four blocks to analyse layer by layer.
 """
+from dataclasses import replace
+
 from .conformer import ConformerConfig
 
 CONFIGS = {
@@ -27,7 +29,7 @@ CONFIGS = {
 DEFAULT = "d1024_L4"
 
 # Not an experiment size: a 2-layer model for `--smoke` pipeline checks on the login node.
-SMOKE = ConformerConfig(d_model=64, n_layers=2, n_heads=2, subsample_channels=32)
+SMOKE = ConformerConfig(d_model=64, n_layers=2, n_heads=2, subsample_channels=32, patch_dim=32)
 
 # LoRA target groups (module-name suffixes inside each ConformerBlock).
 TARGETS = {
@@ -39,11 +41,15 @@ TARGETS = {
 
 
 def analytic_params(cfg: ConformerConfig, in_dim=None):
-    """Closed form: 23d^2 + (K+30)d per block, plus the subsampling front end."""
-    d, c = cfg.d_model, cfg.subsample_channels
-    freq = (((in_dim or cfg.in_dim) - 1) // 2 - 1) // 2
+    """Closed form: 23d^2 + (K+30)d per block, plus the front end (conv subsampling or patches)."""
+    d, c, in_dim = cfg.d_model, cfg.subsample_channels, in_dim or cfg.in_dim
     block = 23 * d * d + (cfg.conv_kernel + 30) * d
-    front = (9 * c + c) + (9 * c * c + c) + (c * freq * d + d)
+    if cfg.frontend == "patch":
+        e, n_freq = cfg.patch_dim, -(-max(0, in_dim - cfg.patch_freq) // cfg.patch_freq_stride) + 1
+        front = (7 * cfg.patch_freq * e + e) + (n_freq * e * d + d)
+    else:
+        freq = ((in_dim - 1) // 2 - 1) // 2
+        front = (9 * c + c) + (9 * c * c + c) + (c * freq * d + d)
     return cfg.n_layers * block + front
 
 
@@ -73,6 +79,11 @@ def main():
         print(f"{name:10s} {cfg.d_model:4d} {cfg.n_layers:3d} {cfg.n_heads:5d} {n:13,d}  "
               + "".join(cells) + star)
     print("* default.  Percentages are LoRA trainable params / full-rank encoder params.")
+    for name in (DEFAULT,):
+        cfg = replace(CONFIGS[name], frontend="patch")
+        n = sum(p.numel() for p in Conformer(cfg).parameters())
+        assert n == analytic_params(cfg), (name, "patch", n, analytic_params(cfg))
+        print(f"{name} with the AST-style patch front end (--frontend patch): {n:,d} params")
 
 
 if __name__ == "__main__":

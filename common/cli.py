@@ -13,8 +13,14 @@ from common.ssl import MaskedReconstruction
 from common.trainer import TrainConfig
 from encoder.build import build_encoder, fingerprint
 from encoder.configs import CONFIGS, DEFAULT
+from encoder.conformer import FRONTENDS
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def encoder_dir(encoder, frontend):
+    """Run-directory level for the encoder: d1024_L4 (filterbank front end), d1024_L4_patch."""
+    return encoder if frontend == "fbank" else f"{encoder}_{frontend}"
 
 
 def parser(task, defaults):
@@ -23,6 +29,9 @@ def parser(task, defaults):
                    help="lora: adapters on frozen W0; full: full-rank baseline; head: decoder-only probe")
     p.add_argument("--rank", type=int, default=16)
     p.add_argument("--encoder", default=DEFAULT, choices=[*CONFIGS, "smoke"])
+    p.add_argument("--frontend", choices=FRONTENDS, default="fbank",
+                   help="fbank: log-mel filterbank frames through the conv subsampler; patch: AST-style "
+                        "linear embedding of 7x16 spectrogram patches (encoder/conformer.py)")
     p.add_argument("--seed", type=int, default=0,
                    help="the one seed of the run: W0, adapters, decoder, dropout, augmentation, batch order "
                         "(keep it the same across tasks so they share W0)")
@@ -74,7 +83,7 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     train_seed = stream_seed(args.seed, "train")
     random.seed(train_seed)
     np.random.seed(train_seed)  # generate_state gives uint32, within numpy's range
-    encoder = build_encoder(args.encoder, seed=args.seed, in_dim=feat_dim)
+    encoder = build_encoder(args.encoder, seed=args.seed, in_dim=feat_dim, frontend=args.frontend)
     w0 = fingerprint(encoder)
     torch.manual_seed(train_seed)
     rank = args.rank if args.mode == "lora" else None
@@ -98,12 +107,12 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
                       device=args.device, max_eval_batches=2 if args.smoke else 0)
-    name = args.out or ROOT / "runs" / (run_group or task) / args.encoder / (
+    name = args.out or ROOT / "runs" / (run_group or task) / encoder_dir(args.encoder, args.frontend) / (
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
         + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_mrec" if ssl else "")
         + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
-            "encoder": {"name": args.encoder, "seed": args.seed, "in_dim": feat_dim,
+            "encoder": {"name": args.encoder, "frontend": args.frontend, "seed": args.seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
             "seed": args.seed, "stream_seeds": {s: stream_seed(args.seed, s) for s in STREAMS},
             "num_workers": args.num_workers,  # training crops are drawn per data worker

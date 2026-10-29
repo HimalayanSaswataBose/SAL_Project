@@ -52,6 +52,21 @@ random block ~0.44. Deep random stacks collapse: each block averages frames over
 by block 16 of d512_L16 frames within an utterance are ~99% identical (cosine) and the first
 d512_L16 phoneme run stayed at chance. Hence the shallow, wide default.
 
+Front ends (`--frontend`):
+
+| Name | What the blocks receive | Front-end params | Encoder total (d1024_L4) |
+|---|---|---|---|
+| `fbank` (default) | 80-bin log-mel frames, two 3x3 stride-2 convs + ReLU, linear to d | 5.57M | 102.3M |
+| `patch` | AST-style (Gong et al., 2021): overlapping 7-frame x 16-bin spectrogram patches (strides 4 x 8, 9 per time step), one shared linear projection, no nonlinearity; the 9 patches of a time step are concatenated and projected to d | 4.78M | 101.5M |
+
+Both emit one 1024-d frame per 40 ms, and both read input frames 4j..4j+6 for frame j, so frame
+lengths, segment readout and SSL targets are identical. Unlike AST, the patches of one time step
+are merged into a single token instead of each being a token: per-patch tokens would make
+sequences 9x longer, and the convolution, rotary positions and readout all run along time.
+For one seed the four blocks of W0 are identical under either front end (`encoder/build.py`),
+so a comparison isolates the front end. Patch runs live under `<encoder>_patch`
+(e.g. `runs/phoneme/d1024_L4_patch/`).
+
 Memory: `python -m encoder.memcheck` estimated ~0.29 MB of bf16 activations per input frame
 for d512_L16 (LoRA); shallower, wider encoders need less per frame (activations scale with
 depth x width), so 24k input frames per batch fit a 12 GB RTX 3080 Ti comfortably.
@@ -109,6 +124,7 @@ python -m tasks.place_manner.train --target place --rank 32
 python -m tasks.intonation.train --rank 16 --use-pitch
 python -m tasks.phoneme.train --rank 16 --anticollapse vicreg  # + VICReg variance/covariance on every block
 python -m tasks.phoneme.train --rank 16 --ssl masked_recon     # + masked log-mel reconstruction (SSL) on the encoder
+python -m tasks.phoneme.train --rank 16 --frontend patch       # AST-style spectrogram patches instead of the conv front end
 python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 3 steps, pipeline check
 ```
 
@@ -142,6 +158,7 @@ Launch one task at a time:
 python -m tasks.sweep emotion --dry-run    # plan + what is done (works on the login node)
 python -m tasks.sweep emotion              # inside a GPU allocation
 python -m tasks.sweep emotion --report     # test macro-F1, conditions x ranks
+python -m tasks.sweep emotion --frontend patch   # the same sweep on the patch front end
 ```
 
 Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,

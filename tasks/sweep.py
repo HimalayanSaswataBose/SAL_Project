@@ -8,7 +8,9 @@
 
 Launch one task at a time. Each run is the task's own train.py with its defaults (steps, eval
 cadence, batches, loss); the sweep adds only the rank and the condition flags, and writes to
-<runs>/<group>/<encoder>/lora_r<rank>_s<seed>[_vicreg][_mrec] (default <runs> = <repo>/runs).
+<runs>/<group>/<encoder>[_patch]/lora_r<rank>_s<seed>[_vicreg][_mrec] (default <runs> = <repo>/runs);
+--frontend picks the encoder front end (fbank: filterbank frames + conv subsampling, the default;
+patch: AST-style spectrogram patches), and patch runs live under <encoder>_patch.
 
 --mirror keeps a copy of every run's small files (config, logs, epochs.jsonl, results.json,
 console log; refreshed every 5 min; best.pt once the run ends) under a second root, plus a
@@ -67,7 +69,9 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
 
 def plan(args):
     module, extra, group = TASKS[args.task]
-    rel = Path("_smoke" if args.smoke else "") / group / args.encoder
+    frontend = getattr(args, "frontend", "fbank")
+    encoder_dir = args.encoder if frontend == "fbank" else f"{args.encoder}_{frontend}"  # as common/cli.py
+    rel = Path("_smoke" if args.smoke else "") / group / encoder_dir
     jobs = []
     for cond in args.conditions:
         flags, suffix = CONDITIONS[cond]
@@ -75,7 +79,8 @@ def plan(args):
             name = f"lora_r{rank}_s{args.seed}{suffix}"
             out = Path(args.runs) / rel / name
             cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
-                   "--encoder", args.encoder, "--seed", str(args.seed), *flags, "--out", str(out)]
+                   "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
+                   "--out", str(out)]
             if args.smoke:
                 cmd += ["--smoke", "--device", "cpu"]
             jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
@@ -175,6 +180,8 @@ def main():
     p.add_argument("--conditions", type=lambda s: s.split(","), default=list(CONDITIONS),
                    help=f"comma-separated subset of {','.join(CONDITIONS)}")
     p.add_argument("--encoder", default="d1024_L4")
+    p.add_argument("--frontend", choices=["fbank", "patch"], default="fbank",
+                   help="encoder front end: filterbank frames + conv subsampling, or AST-style patches")
     p.add_argument("--seed", type=int, default=0, help="the run seed, W0 included (replicates: 1, 2, ...)")
     p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
     p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
@@ -197,7 +204,7 @@ def main():
         sys.exit("no GPU visible: run inside a GPU allocation (or use --smoke)")
     lanes = [d for d in devices for _ in range(1 if args.smoke else args.lanes)]
     workers = args.num_workers
-    log(f"{args.task} (seed {args.seed}): {len(jobs)} runs, "
+    log(f"{args.task} (seed {args.seed}, {args.frontend} front end): {len(jobs)} runs, "
         f"{len(jobs) - len(todo)} done, {len(todo)} to run on "
         f"{len(lanes)} lanes ({', '.join(devices) or 'no GPU'}), {workers} data workers each; "
         f"runs in {args.runs}" + (f", mirrored to {args.mirror}" if args.mirror else ""))
