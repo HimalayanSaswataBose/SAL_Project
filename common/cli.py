@@ -1,5 +1,6 @@
 """Command-line options and setup shared by every task's train.py."""
 import argparse
+import math
 import random
 from pathlib import Path
 
@@ -87,8 +88,8 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     w0 = fingerprint(encoder)
     torch.manual_seed(train_seed)
     rank = args.rank if args.mode == "lora" else None
-    configure_encoder(encoder, args.mode, lora_cfg["targets"], rank,
-                      None if rank is None else lora_cfg["alpha_per_rank"] * rank, lora_cfg["dropout"])
+    alpha = None if rank is None else lora_cfg["alpha_per_sqrt_rank"] * math.sqrt(rank)  # see tasks/phoneme/lora.py
+    configure_encoder(encoder, args.mode, lora_cfg["targets"], rank, alpha, lora_cfg["dropout"])
     # Always attached: with weight 0 it only monitors collapse (per-block temporal std, frame cosine),
     # so runs with and without VICReg log the same statistics. A frozen encoder (--mode head) has
     # nothing to regularise.
@@ -111,7 +112,8 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
         + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_mrec" if ssl else "")
         + ("_smoke" if args.smoke else ""))
-    info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
+    info = {"task": task, "mode": args.mode, "rank": rank,
+            "lora": dict(lora_cfg, alpha=alpha, scale=alpha / rank) if rank else None,
             "encoder": {"name": args.encoder, "frontend": args.frontend, "seed": args.seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
             "seed": args.seed, "stream_seeds": {s: stream_seed(args.seed, s) for s in STREAMS},

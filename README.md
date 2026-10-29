@@ -168,6 +168,10 @@ resumes the sweep; unfinished runs restart from scratch. `--deadline <unix time>
 keeps it from starting runs that would not finish in time, judged by this task's finished runs
 of the same kind; they are left for the next session (exit code 3).
 
+LoRA uses the rank-stabilised scale alpha / r = 4 / sqrt(r) (rsLoRA; `alpha_per_sqrt_rank` in each
+`tasks/*/lora.py`): 1 at r16, 0.25 at r256. The pilot used alpha = r (scale 1 at every rank),
+under which each Adam step's change to B @ A grows with rank; its r256 SSL runs diverged by step 2k.
+
 The final sweeps (every task, phoneme included) write to node-local scratch and mirror to home:
 `--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The first phoneme
 sweep (home only, no epoch logs) was a pilot; it and the d512_L16 run are kept in `runs/pilot/`. The full run,
