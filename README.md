@@ -172,9 +172,12 @@ LoRA uses the rank-stabilised scale alpha / r = 4 / sqrt(r) (rsLoRA; `alpha_per_
 `tasks/*/lora.py`): 1 at r16, 0.25 at r256. The pilot used alpha = r (scale 1 at every rank),
 under which each Adam step's change to B @ A grows with rank; its r256 SSL runs diverged by step 2k.
 
-The final sweeps (every task, phoneme included) write to node-local scratch and mirror to home:
-`--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The first phoneme
-sweep (home only, no epoch logs) was a pilot; it and the d512_L16 run are kept in `runs/pilot/`. The full run,
+The final sweeps write to node-local scratch and mirror to home:
+`--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The phoneme sweeps of
+both front ends ran first, as a front-end pilot on the current code (scratch `runs_pilot_frontends`,
+mirror `runs/pilot_frontends`), and are the final phoneme results. The first phoneme sweep (old code,
+home only, no epoch logs) and the d512_L16 run were pilots; they are kept outside home, in
+`/share6/saswata.bose/SAL_Project/runs/old_pilots/` (its README.txt lists them). The full run,
 including per-epoch checkpoints, stays on the node that ran it. The mirror holds the small files
 (config, logs, `epochs.jsonl`, `results.json`, `best.pt`) plus `location.txt`
 (`node:/scratch/...`), refreshed every 5 min. A run counts as done if either copy has
