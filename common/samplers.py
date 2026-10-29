@@ -27,7 +27,7 @@ class BucketBatchSampler:
         self.epoch = epoch
 
     def batches(self):
-        rng = np.random.default_rng(self.seed + self.epoch)
+        rng = np.random.default_rng([self.seed, self.epoch])  # seed + epoch would give seed s+1 the orders of seed s, shifted
         order = rng.permutation(len(self.lengths)) if self.shuffle else np.arange(len(self.lengths))
         per_batch = max(1, int(self.max_frames // max(1.0, self.lengths.mean())))
         out = []
@@ -77,7 +77,7 @@ class ClassBalancedBatchSampler:
         self.epoch = epoch
 
     def batches(self):
-        rng = np.random.default_rng(self.seed + self.epoch)
+        rng = np.random.default_rng([self.seed, self.epoch])  # seed + epoch would give seed s+1 the orders of seed s, shifted
         queues = {c: list(rng.permutation(m)) for c, m in self.members.items()}
         deck = []
         out = []

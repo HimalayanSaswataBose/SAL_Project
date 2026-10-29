@@ -112,16 +112,25 @@ python -m tasks.phoneme.train --rank 16 --ssl masked_recon     # + masked log-me
 python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 3 steps, pipeline check
 ```
 
-Keep `--encoder-seed` the same for every task so all adapters sit on the same W0; each
+Keep `--seed` the same for every task so all adapters sit on the same W0; each
 checkpoint stores W0's fingerprint and only the trainable tensors.
 
-Seeds:
-- `--encoder-seed` (default 0) defines W0 through its own generator.
-- `--seed` (default 0) seeds python, numpy and torch (CPU and every GPU). It therefore drives LoRA and decoder init, dropout, SpecAugment, SSL masks and VICReg frame sampling.
-- The batch order comes from `default_rng(seed + epoch)`. Training crops come from per-worker generators, so they also depend on `--num-workers` (the sweep fixes it at 3).
-- The SSL head gets its own `seed + 1` stream, so the decoder starts identically with or without SSL.
-- `config.json` records seed, encoder seed, W0 fingerprint, worker count and torch version.
-- GPU kernels are not bitwise deterministic, so a rerun of a seed agrees closely but not exactly. Replicates use other `--seed` values, with the same W0.
+Seeds: one `--seed` (default 0) sets every initialisation and random stream of a run, so
+another seed changes all of them, W0 included (`common/cli.py`):
+- W0 is built from `--seed` itself, through its own generator (seed 0 is the pilot's W0).
+- python, numpy and torch (CPU and every GPU) are seeded from a stream derived from it
+  (`stream_seed(seed, "train")`, a numpy SeedSequence). Reusing the W0 integer would replay W0's
+  random numbers. This stream drives LoRA and decoder init, dropout, SpecAugment, SSL masks, VICReg
+  frame sampling and the DataLoader worker seeds.
+- The SSL head has a stream of its own, so the decoder starts identically with or without SSL.
+- The batch order comes from `default_rng([seed, epoch])`. `seed + epoch` would give seed s+1 the
+  orders of seed s, shifted by an epoch.
+- Training crops come from per-worker generators, so they also depend on `--num-workers` (the
+  sweep fixes it at 3).
+- `config.json` records the seed, the derived stream seeds, W0's fingerprint, the worker count and
+  the torch version.
+- GPU kernels are not bitwise deterministic, so a rerun of a seed agrees closely but not exactly.
+- All tasks of one seed share W0. Replicates use other `--seed` values.
 
 ### Rank sweep
 

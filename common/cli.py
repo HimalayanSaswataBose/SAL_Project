@@ -23,8 +23,9 @@ def parser(task, defaults):
                    help="lora: adapters on frozen W0; full: full-rank baseline; head: decoder-only probe")
     p.add_argument("--rank", type=int, default=16)
     p.add_argument("--encoder", default=DEFAULT, choices=[*CONFIGS, "smoke"])
-    p.add_argument("--encoder-seed", type=int, default=0, help="seed that defines W0 (keep fixed across tasks)")
-    p.add_argument("--seed", type=int, default=0, help="seed for adapters, decoder, dropout, batch order")
+    p.add_argument("--seed", type=int, default=0,
+                   help="the one seed of the run: W0, adapters, decoder, dropout, augmentation, batch order "
+                        "(keep it the same across tasks so they share W0)")
     p.add_argument("--use-pitch", action="store_true", help="append log-F0 + voicing channels to the input")
     p.add_argument("--anticollapse", choices=["none", "vicreg"], default="none",
                    help="VICReg variance/covariance regulariser on encoder blocks (ignored for --mode head)")
@@ -53,14 +54,29 @@ def parser(task, defaults):
     return p
 
 
+STREAMS = {"train": 1, "ssl_head": 2}
+
+
+def stream_seed(seed, stream):
+    """Seed of one of a run's random streams, derived from --seed. W0 takes --seed itself (its own
+    generator, see encoder/build.py); the other streams must not reuse that integer, or they would
+    replay W0's random numbers (the first LoRA A matrices would be scaled copies of W0's first layer)."""
+    return int(np.random.SeedSequence([seed, STREAMS[stream]]).generate_state(1)[0])
+
+
 def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decoder_kw=None):
+    """One seed drives everything: W0 = f(--seed); python/numpy/torch (CPU and every GPU: LoRA and
+    decoder init, dropout, SpecAugment, SSL masks, DataLoader worker seeds -> training crops) from
+    stream_seed(seed, "train"); the SSL head from its own stream; batch order from
+    default_rng([seed, epoch]) in common/samplers.py."""
     if args.smoke:
         args.encoder, args.max_steps, args.eval_every, args.num_workers = "smoke", 3, 3, 0
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    encoder = build_encoder(args.encoder, seed=args.encoder_seed, in_dim=feat_dim)
+    train_seed = stream_seed(args.seed, "train")
+    random.seed(train_seed)
+    np.random.seed(train_seed)  # generate_state gives uint32, within numpy's range
+    encoder = build_encoder(args.encoder, seed=args.seed, in_dim=feat_dim)
     w0 = fingerprint(encoder)
-    torch.manual_seed(args.seed)
+    torch.manual_seed(train_seed)
     rank = args.rank if args.mode == "lora" else None
     configure_encoder(encoder, args.mode, lora_cfg["targets"], rank,
                       None if rank is None else lora_cfg["alpha_per_rank"] * rank, lora_cfg["dropout"])
@@ -75,7 +91,7 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     ssl = None
     if args.ssl == "masked_recon" and args.mode != "head":  # needs trainable encoder weights
         with torch.random.fork_rng():  # own RNG stream: the decoder below gets the same init with or without SSL
-            torch.manual_seed(args.seed + 1)
+            torch.manual_seed(stream_seed(args.seed, "ssl_head"))
             ssl = MaskedReconstruction(encoder.cfg.d_model, mask_prob=args.ssl_mask_prob, span=args.ssl_span,
                                        weight=args.ssl_weight)
     model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), anticollapse=ac, ssl=ssl)
@@ -87,9 +103,10 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
         + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_mrec" if ssl else "")
         + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
-            "encoder": {"name": args.encoder, "seed": args.encoder_seed, "in_dim": feat_dim,
+            "encoder": {"name": args.encoder, "seed": args.seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
-            "seed": args.seed, "num_workers": args.num_workers,  # training crops are drawn per data worker
+            "seed": args.seed, "stream_seeds": {s: stream_seed(args.seed, s) for s in STREAMS},
+            "num_workers": args.num_workers,  # training crops are drawn per data worker
             "use_pitch": args.use_pitch, "decoder": decoder_kw or {},
             "anticollapse": {"name": "vicreg" if vicreg else "monitor only", "layers": list(ac.layers),
                              "weight": ac.weight, "gamma": ac.gamma, "var_weight": ac.var_weight,
