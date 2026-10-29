@@ -132,6 +132,25 @@ Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manne
 cadence, batches, loss). Finished runs are skipped, so relaunching after a session timeout
 resumes the sweep; unfinished runs restart from scratch.
 
+The sweeps from emotion onward write to node-local scratch and mirror to home:
+`--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The full run,
+including per-epoch checkpoints, stays on the node that ran it. The mirror holds the small files
+(config, logs, `epochs.jsonl`, `results.json`, `best.pt`) plus `location.txt`
+(`node:/scratch/...`), refreshed every 5 min. A run counts as done if either copy has
+`results.json`, so the launcher skips it from any node.
+
+Each run directory holds `config.json`, `log.jsonl` (a row every `--eval-every` steps: running
+train loss, dev loss/accuracy/macro-F1; these evaluations drive early stopping and `best.pt`),
+`epochs.jsonl` (a row per epoch, see below), `epochs/epoch_NNN.pt` (trainable tensors after each
+epoch), `best.pt` and `results.json` (test sets, scored with `best.pt`).
+
+`epochs.jsonl` rows give train loss, accuracy and macro-F1 over the epoch's batches (training
+mode, so dropout and augmentation are on), dev loss, accuracy and macro-F1, and effective ranks
+(`common/geometry.py`: exp of the entropy of the normalised singular values): `train_erank` /
+`dev_erank` for the vectors the decoder sees, `dev_erank_b<k>` for block k's dev frames, and
+`lora_erank_mean/min/max` over the LoRA updates dW = BA. The epoch's dev pass runs on a forked
+RNG, so it does not change the training trajectory.
+
 Every run logs collapse statistics per regularised block in `log.jsonl` (`b<k>_std`: mean
 per-dimension temporal std, `b<k>_cos`: mean cosine between frames of the same utterance).
 `--anticollapse vicreg` also adds them as a loss (`common/anticollapse.py`; knobs `--ac-*`).

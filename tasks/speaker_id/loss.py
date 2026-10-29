@@ -21,14 +21,15 @@ class AAMSoftmax(nn.Module):
     def __init__(self, margin=0.2, scale=30.0, margin_warmup=2000):
         super().__init__()
         self.margin, self.scale, self.warmup = margin, scale, margin_warmup
-        self.steps = 0  # called once per training step (evaluation never calls the loss)
+        self.steps = 0  # training steps seen (dev/test losses are computed in eval mode and not counted)
 
     def current_margin(self):
         return self.margin * min(1.0, self.steps / self.warmup) if self.warmup else self.margin
 
     def forward(self, cosine, target):
         m = self.current_margin()
-        self.steps += 1
+        if self.training:
+            self.steps += 1
         cos = cosine.clamp(-1 + 1e-6, 1 - 1e-6)
         sin = (1 - cos ** 2).sqrt()
         cos_margin = cos * math.cos(m) - sin * math.sin(m)  # cos(theta + m)

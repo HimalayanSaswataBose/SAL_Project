@@ -4,14 +4,22 @@
     python -m tasks.sweep place_manner:place       # place_manner needs its target
     python -m tasks.sweep intonation --dry-run     # show the plan and which runs are already done
     python -m tasks.sweep intonation --report      # test macro-F1, conditions x ranks
+    python -m tasks.sweep emotion --runs /scratch/$USER/SAL_Project/runs --mirror ~/SAL_Project/runs
 
 Launch one task at a time. Each run is the task's own train.py with its defaults (steps, eval
-cadence, batches, loss); the sweep adds only the rank and the condition flags, and writes to the
-usual run directory runs/<group>/<encoder>/lora_r<rank>_s<seed>[_vicreg][_mrec]. Finished runs
-(results.json present) are skipped, so a sweep cut short by the session limit resumes where it
-stopped; an unfinished run directory is renamed <name>.partial-<time> and that run starts over
-(checkpoints hold no optimiser state). It refuses to start while an unfinished run was written to
-in the last 30 min, which usually means another sweep is still running it (--force overrides).
+cadence, batches, loss); the sweep adds only the rank and the condition flags, and writes to
+<runs>/<group>/<encoder>/lora_r<rank>_s<seed>[_vicreg][_mrec] (default <runs> = <repo>/runs).
+
+--mirror keeps a copy of every run's small files (config, logs, epochs.jsonl, results.json,
+console log; refreshed every 5 min; best.pt once the run ends) under a second root, plus a
+location.txt naming the node and directory that hold the full run (with per-epoch checkpoints).
+This is for node-local --runs such as /scratch: the mirror in home is visible from every node.
+
+A run counts as done when results.json exists under --runs or --mirror; done runs are skipped,
+so a sweep cut short by the session limit resumes where it stopped. An unfinished run directory
+(and its mirror) is renamed <name>.partial-<time> and that run starts over (checkpoints hold no
+optimiser state). The sweep refuses to start while an unfinished run was written to in the last
+30 min, which usually means another sweep is still running it (--force overrides).
 
 Each GPU runs --lanes runs at once. Two fit a 12 GB card: SSL+VICReg, the heaviest condition,
 peaks at ~4.5 GB on phoneme batches (24k frames), and the other tasks' batches are no larger
@@ -22,6 +30,8 @@ import argparse
 import json
 import os
 import queue
+import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -37,6 +47,8 @@ CONDITIONS = {  # name -> (train.py flags, run-name suffix as built in common/cl
     "ssl+vicreg": (["--ssl", "masked_recon", "--anticollapse", "vicreg"], "_vicreg_mrec"),
 }
 ACTIVE_SECONDS = 1800  # an unfinished run written to this recently is taken to be still running
+MIRROR_EVERY = 300     # seconds between refreshes of a running run's mirrored logs
+MIRROR_FILES = ("config.json", "log.jsonl", "epochs.jsonl", "results.json", "console.log")
 TASKS = {  # name -> (module, extra train.py flags, run group)
     "phoneme": ("tasks.phoneme.train", [], "phoneme"),
     **{f"place_manner:{t}": ("tasks.place_manner.train", ["--target", t], f"place_manner_{t}")
@@ -49,19 +61,29 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
 
 def plan(args):
     module, extra, group = TASKS[args.task]
-    base = ROOT / "runs" / ("_smoke" if args.smoke else "") / group / args.encoder
+    rel = Path("_smoke" if args.smoke else "") / group / args.encoder
     jobs = []
     for cond in args.conditions:
         flags, suffix = CONDITIONS[cond]
         for rank in args.ranks:
-            out = base / f"lora_r{rank}_s{args.seed}{suffix}"
+            name = f"lora_r{rank}_s{args.seed}{suffix}"
+            out = Path(args.runs) / rel / name
             cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
                    "--encoder", args.encoder, "--seed", str(args.seed), *flags, "--out", str(out)]
             if args.smoke:
                 cmd += ["--smoke", "--device", "cpu"]
-            jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd})
+            jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
+                         "mirror": Path(args.mirror) / rel / name if args.mirror else None})
     jobs.sort(key=lambda j: ("ssl" not in j["cond"], -j["rank"]))  # heaviest first
     return jobs
+
+
+def copies(job):
+    return [d for d in (job["out"], job["mirror"]) if d is not None]
+
+
+def results_file(job):
+    return next((d / "results.json" for d in copies(job) if (d / "results.json").exists()), None)
 
 
 def gpus():
@@ -79,6 +101,16 @@ def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
+def mirror(job, final=False):
+    if job["mirror"] is None:
+        return
+    job["mirror"].mkdir(parents=True, exist_ok=True)
+    for name in MIRROR_FILES + (("best.pt",) if final else ()):
+        if (job["out"] / name).exists():
+            shutil.copy2(job["out"] / name, job["mirror"] / name)
+    (job["mirror"] / "location.txt").write_text(f"{socket.gethostname()}:{job['out']}\n")
+
+
 def lane(device, todo, workers, failed):
     env = {**os.environ, "OMP_NUM_THREADS": "1"}
     if device != "cpu":
@@ -89,29 +121,37 @@ def lane(device, todo, workers, failed):
         except queue.Empty:
             return
         out, t0 = job["out"], time.time()
-        if out.exists():
-            stale = out.with_name(f"{out.name}.partial-{time.strftime('%m%d%H%M%S')}")
-            out.rename(stale)
-            log(f"moved unfinished {out.name} -> {stale.name}")
+        stamp = time.strftime("%m%d%H%M%S")
+        for d in copies(job):
+            if d.exists():
+                d.rename(d.with_name(f"{d.name}.partial-{stamp}"))
+                log(f"moved unfinished {d} -> {d.name}.partial-{stamp}")
         out.mkdir(parents=True)
         log(f"start {out.name} on {'GPU ' + device if device != 'cpu' else 'CPU'}")
         with open(out / "console.log", "w") as console:
-            rc = subprocess.run([*job["cmd"], "--num-workers", str(workers)], cwd=ROOT, env=env,
-                                stdout=console, stderr=subprocess.STDOUT).returncode
+            proc = subprocess.Popen([*job["cmd"], "--num-workers", str(workers)], cwd=ROOT, env=env,
+                                    stdout=console, stderr=subprocess.STDOUT)
+            while proc.poll() is None:
+                try:
+                    proc.wait(timeout=MIRROR_EVERY)
+                except subprocess.TimeoutExpired:
+                    mirror(job)
+        rc = proc.returncode
+        mirror(job, final=True)
         if rc:
             failed.append(out.name)
         log(f"end   {out.name} exit {rc} ({(time.time() - t0) / 60:.0f} min)")
 
 
 def report(args):
-    jobs = plan(args)
     tests = None
     print(f"{args.task}: test macro-F1 (rows: condition, columns: rank)")
+    jobs = plan(args)
     for cond in args.conditions:
         cells = []
         for rank in args.ranks:
-            res = next(j["out"] for j in jobs if j["cond"] == cond and j["rank"] == rank) / "results.json"
-            if not res.exists():
+            res = results_file(next(j for j in jobs if j["cond"] == cond and j["rank"] == rank))
+            if res is None:
                 cells.append("-")
                 continue
             r = json.loads(res.read_text())
@@ -130,32 +170,36 @@ def main():
                    help=f"comma-separated subset of {','.join(CONDITIONS)}")
     p.add_argument("--encoder", default="d1024_L4")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
+    p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
     p.add_argument("--lanes", type=int, default=2, help="runs at once per GPU")
     p.add_argument("--num-workers", type=int, default=None, help="data workers per run (default: CPUs/runs - 1)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="restart unfinished runs even if written to recently")
     p.add_argument("--report", action="store_true")
-    p.add_argument("--smoke", action="store_true", help="tiny encoder, 3 steps per run, on CPU, under runs/_smoke")
+    p.add_argument("--smoke", action="store_true", help="tiny encoder, 3 steps per run, on CPU, under <runs>/_smoke")
     args = p.parse_args()
     assert set(args.conditions) <= set(CONDITIONS), args.conditions
     if args.report:
         return report(args)
 
     jobs = plan(args)
-    todo = [j for j in jobs if not (j["out"] / "results.json").exists()]
+    todo = [j for j in jobs if results_file(j) is None]
     devices = ["cpu"] if args.smoke else gpus()
     if not devices and not args.dry_run:
         sys.exit("no GPU visible: run inside a GPU allocation (or use --smoke)")
     lanes = [d for d in devices for _ in range(1 if args.smoke else args.lanes)]
     workers = args.num_workers or max(1, len(os.sched_getaffinity(0)) // max(1, len(lanes)) - 1)
     log(f"{args.task}: {len(jobs)} runs, {len(jobs) - len(todo)} done, {len(todo)} to run on "
-        f"{len(lanes)} lanes ({', '.join(devices) or 'no GPU'}), {workers} data workers each")
+        f"{len(lanes)} lanes ({', '.join(devices) or 'no GPU'}), {workers} data workers each; "
+        f"runs in {args.runs}" + (f", mirrored to {args.mirror}" if args.mirror else ""))
     active = []
     for j in todo:
-        idle = time.time() - max((f.stat().st_mtime for f in j["out"].iterdir()), default=0) if j["out"].exists() else None
+        files = [f for d in copies(j) if d.exists() for f in d.iterdir()]
+        idle = time.time() - max(f.stat().st_mtime for f in files) if files else None
         if idle is not None and idle < ACTIVE_SECONDS:
             active.append(j["out"].name)
-        print(f"   {j['out'].relative_to(ROOT)}" + ("" if idle is None else
+        print(f"   {j['out'].relative_to(args.runs)}" + ("" if idle is None else
               f"  (unfinished, last written {idle / 60:.0f} min ago: will restart)"), flush=True)
     if args.dry_run or not todo:
         return

@@ -79,7 +79,9 @@ class TaskModel(nn.Module):
       anticollapse (common/anticollapse.py) on the encoder's block outputs (loss 0 when it only
                    monitors collapse);
       ssl          (common/ssl.py) masked reconstruction from a second, masked encoder pass on the
-                   un-augmented features (`batch["feats_clean"]` when the trainer augments)."""
+                   un-augmented features (`batch["feats_clean"]` when the trainer augments).
+    For the trainer's geometry logging, every call also leaves the decoder's input vectors in
+    `self.pooled`, and forward(batch, layers=True) leaves (block outputs, frame lengths) in `self.layers`."""
 
     def __init__(self, encoder, n_classes, kind, hidden=(256, 256), dropout=0.1, cosine=False, anticollapse=None,
                  ssl=None):
@@ -88,15 +90,17 @@ class TaskModel(nn.Module):
         self.encoder, self.kind, self.anticollapse, self.ssl = encoder, kind, anticollapse, ssl
         d = encoder.cfg.d_model
         self.decoder = MLPDecoder(d if kind == "segment" else 2 * d, n_classes, hidden, dropout, cosine)
-        self.aux_loss, self.aux_stats = None, {}
+        self.aux_loss, self.aux_stats, self.pooled, self.layers = None, {}, None, None
 
-    def forward(self, batch):
-        aux, stats = None, {}
-        if self.anticollapse is not None and self.training:
-            h, lengths, layers = self.encoder(batch["feats"], batch["lengths"], return_layers=True)
-            aux, stats = self.anticollapse(layers, lengths)
+    def forward(self, batch, layers=False):
+        aux, stats, blocks = None, {}, None
+        regularise = self.anticollapse is not None and self.training
+        if regularise or layers:
+            h, lengths, blocks = self.encoder(batch["feats"], batch["lengths"], return_layers=True)
         else:
             h, lengths = self.encoder(batch["feats"], batch["lengths"])
+        if regularise:
+            aux, stats = self.anticollapse(blocks, lengths)
         if self.ssl is not None and self.training:
             rec, rec_stats = self.ssl(self.encoder, batch.get("feats_clean", batch["feats"]), batch["lengths"])
             aux, stats = (rec if aux is None else aux + rec), {**stats, **rec_stats}
@@ -107,4 +111,5 @@ class TaskModel(nn.Module):
             pooled = segment_mean(h, b, s, e)
         else:
             pooled = mean_std(h, lengths)
+        self.pooled, self.layers = pooled.detach(), ((blocks, lengths) if layers else None)
         return self.decoder(pooled)
