@@ -132,8 +132,9 @@ Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manne
 cadence, batches, loss). Finished runs are skipped, so relaunching after a session timeout
 resumes the sweep; unfinished runs restart from scratch.
 
-The sweeps from emotion onward write to node-local scratch and mirror to home:
-`--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The full run,
+The final sweeps (every task, phoneme included) write to node-local scratch and mirror to home:
+`--runs /scratch/saswata.bose/SAL_Project/runs --mirror ~/SAL_Project/runs`. The first phoneme
+sweep (home only, no epoch logs) was a pilot; it and the d512_L16 run are kept in `runs/pilot/`. The full run,
 including per-epoch checkpoints, stays on the node that ran it. The mirror holds the small files
 (config, logs, `epochs.jsonl`, `results.json`, `best.pt`) plus `location.txt`
 (`node:/scratch/...`), refreshed every 5 min. A run counts as done if either copy has
