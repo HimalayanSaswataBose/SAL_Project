@@ -115,6 +115,14 @@ python -m tasks.<task>.train --smoke --device cuda           # 2-layer encoder, 
 Keep `--encoder-seed` the same for every task so all adapters sit on the same W0; each
 checkpoint stores W0's fingerprint and only the trainable tensors.
 
+Seeds:
+- `--encoder-seed` (default 0) defines W0 through its own generator.
+- `--seed` (default 0) seeds python, numpy and torch (CPU and every GPU). It therefore drives LoRA and decoder init, dropout, SpecAugment, SSL masks and VICReg frame sampling.
+- The batch order comes from `default_rng(seed + epoch)`. Training crops come from per-worker generators, so they also depend on `--num-workers` (the sweep fixes it at 3).
+- The SSL head gets its own `seed + 1` stream, so the decoder starts identically with or without SSL.
+- `config.json` records seed, encoder seed, W0 fingerprint, worker count and torch version.
+- GPU kernels are not bitwise deterministic, so a rerun of a seed agrees closely but not exactly. Replicates use other `--seed` values, with the same W0.
+
 ### Rank sweep
 
 `tasks/sweep.py` runs one task's 16 runs, LoRA ranks 8/16/32/64 x {base, VICReg, SSL,

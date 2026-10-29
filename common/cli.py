@@ -89,7 +89,8 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     info = {"task": task, "mode": args.mode, "rank": rank, "lora": lora_cfg if rank else None,
             "encoder": {"name": args.encoder, "seed": args.encoder_seed, "in_dim": feat_dim,
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
-            "seed": args.seed, "use_pitch": args.use_pitch, "decoder": decoder_kw or {},
+            "seed": args.seed, "num_workers": args.num_workers,  # training crops are drawn per data worker
+            "use_pitch": args.use_pitch, "decoder": decoder_kw or {},
             "anticollapse": {"name": "vicreg" if vicreg else "monitor only", "layers": list(ac.layers),
                              "weight": ac.weight, "gamma": ac.gamma, "var_weight": ac.var_weight,
                              "cov_weight": ac.cov_weight, "uniformity_weight": ac.unif_weight},

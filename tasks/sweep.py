@@ -21,6 +21,12 @@ so a sweep cut short by the session limit resumes where it stopped. An unfinishe
 optimiser state). The sweep refuses to start while an unfinished run was written to in the last
 30 min, which usually means another sweep is still running it (--force overrides).
 
+Seeds: every run gets --seed (default 0: LoRA and decoder init, dropout, SpecAugment, SSL masks,
+batch order, crops) and --encoder-seed (default 0: W0, the same for every task), passed
+explicitly. The data-worker count is fixed (3) rather than derived from the CPUs, because
+training crops are drawn per worker. GPU kernels are not bitwise deterministic, so reruns of
+a seed agree closely but not exactly. Replicates use other --seed values (run names end _s<seed>).
+
 Each GPU runs --lanes runs at once. Two fit a 12 GB card: SSL+VICReg, the heaviest condition,
 peaks at ~4.5 GB on phoneme batches (24k frames), and the other tasks' batches are no larger
 (<= 19.2k frames). The queue starts the heaviest runs first (SSL, high rank) so cheap ones fill
@@ -69,7 +75,8 @@ def plan(args):
             name = f"lora_r{rank}_s{args.seed}{suffix}"
             out = Path(args.runs) / rel / name
             cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
-                   "--encoder", args.encoder, "--seed", str(args.seed), *flags, "--out", str(out)]
+                   "--encoder", args.encoder, "--encoder-seed", str(args.encoder_seed), "--seed", str(args.seed),
+                   *flags, "--out", str(out)]
             if args.smoke:
                 cmd += ["--smoke", "--device", "cpu"]
             jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
@@ -169,11 +176,13 @@ def main():
     p.add_argument("--conditions", type=lambda s: s.split(","), default=list(CONDITIONS),
                    help=f"comma-separated subset of {','.join(CONDITIONS)}")
     p.add_argument("--encoder", default="d1024_L4")
-    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--seed", type=int, default=0, help="training seed (replicates: 1, 2, ...)")
+    p.add_argument("--encoder-seed", type=int, default=0, help="W0 seed (keep fixed across tasks)")
     p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
     p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
     p.add_argument("--lanes", type=int, default=2, help="runs at once per GPU")
-    p.add_argument("--num-workers", type=int, default=None, help="data workers per run (default: CPUs/runs - 1)")
+    p.add_argument("--num-workers", type=int, default=3,
+                   help="data workers per run; fixed because training crops are drawn per worker")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="restart unfinished runs even if written to recently")
     p.add_argument("--report", action="store_true")
@@ -189,8 +198,9 @@ def main():
     if not devices and not args.dry_run:
         sys.exit("no GPU visible: run inside a GPU allocation (or use --smoke)")
     lanes = [d for d in devices for _ in range(1 if args.smoke else args.lanes)]
-    workers = args.num_workers or max(1, len(os.sched_getaffinity(0)) // max(1, len(lanes)) - 1)
-    log(f"{args.task}: {len(jobs)} runs, {len(jobs) - len(todo)} done, {len(todo)} to run on "
+    workers = args.num_workers
+    log(f"{args.task} (seed {args.seed}, W0 seed {args.encoder_seed}): {len(jobs)} runs, "
+        f"{len(jobs) - len(todo)} done, {len(todo)} to run on "
         f"{len(lanes)} lanes ({', '.join(devices) or 'no GPU'}), {workers} data workers each; "
         f"runs in {args.runs}" + (f", mirrored to {args.mirror}" if args.mirror else ""))
     active = []
