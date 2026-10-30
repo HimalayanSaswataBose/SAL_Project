@@ -20,7 +20,7 @@ EVAL_FRAMES = 24000
 
 
 def main():
-    args = parser(TASK, {"max_steps": 10000, "eval_every": 500}).parse_args()
+    args = parser(TASK, {"max_steps": 10000, "eval_every": 500, "patience": 20}).parse_args()
     kw = {"use_pitch": args.use_pitch, "in_memory": args.in_memory}
     train, dev, test = (SpanDataset(TASK, s, **kw) for s in ("train", "dev", "test"))
     classes = train.meta["classes"]

@@ -163,7 +163,12 @@ python -m tasks.sweep emotion --frontend patch   # the same sweep on the patch f
 
 Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,
 `intonation`, `emotion`, `speaker_id`. Every run keeps the task's own defaults (steps, eval
-cadence, batches, loss). Finished runs are skipped, so relaunching after a session timeout
+cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
+speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
+checkpoint. Phoneme and place/manner keep patience 5; every phoneme run reached 20k steps anyway.
+The first emotion sweep (fbank, r64-r256) used patience 5: 9 of its 12 runs stopped by step 2000 of
+5000, with their best dev F1 at step 250-750, so it was rerun. The patience-5 runs are in
+`runs/old_pilots/emotion_patience5/`. Finished runs are skipped, so relaunching after a session timeout
 resumes the sweep; unfinished runs restart from scratch. `--deadline <unix time>` (the session's end)
 keeps it from starting runs that would not finish in time, judged by this task's finished runs
 of the same kind; they are left for the next session (exit code 3).
