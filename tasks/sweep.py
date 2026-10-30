@@ -5,6 +5,7 @@
     python -m tasks.sweep intonation --dry-run     # show the plan and which runs are already done
     python -m tasks.sweep intonation --report      # test macro-F1, conditions x ranks
     python -m tasks.sweep emotion --runs /scratch/$USER/SAL_Project/runs --mirror ~/SAL_Project/runs
+    python -m tasks.sweep emotion:pitch --ranks 16,256 --conditions base --lr 1e-3,3e-4,1e-4   # LR pilot
 
 Launch one task at a time. Each run is the task's own train.py with its defaults (steps, eval
 cadence, batches, loss); the sweep adds only the rank and the condition flags, and writes to
@@ -68,9 +69,15 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
        for t in ("manner", "place", "voicing")},
     "intonation": ("tasks.intonation.train", [], "intonation"),  # log-mel only: the no-pitch control
     "intonation:pitch": ("tasks.intonation.train", ["--use-pitch"], "intonation"),  # the final intonation runs
-    "emotion": ("tasks.emotion.train", [], "emotion"),
+    "emotion": ("tasks.emotion.train", [], "emotion"),  # log-mel only: the no-pitch control
+    "emotion:pitch": ("tasks.emotion.train", ["--use-pitch"], "emotion"),  # the final emotion runs
     "speaker_id": ("tasks.speaker_id.train", [], "speaker_id"),
 }
+
+
+def lr_tag(lr):
+    m, e = f"{lr:.0e}".split("e")
+    return f"{m}e{int(e)}"  # 0.0003 -> 3e-4
 
 
 def plan(args):
@@ -82,15 +89,17 @@ def plan(args):
     for cond in args.conditions:
         flags, suffix = CONDITIONS[cond]
         for rank in args.ranks:
-            name = f"lora_r{rank}_s{args.seed}{'_pitch' if '--use-pitch' in extra else ''}{suffix}"  # as common/cli.py
-            out = Path(args.runs) / rel / name
-            cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
-                   "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
-                   "--out", str(out)]
-            if args.smoke:
-                cmd += ["--smoke", "--device", "cpu"]
-            jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
-                         "mirror": Path(args.mirror) / rel / name if args.mirror else None})
+            for lr in getattr(args, "lr", None) or [None]:  # None: the task's own learning rate
+                name = (f"lora_r{rank}_s{args.seed}{'_pitch' if '--use-pitch' in extra else ''}{suffix}"  # as common/cli.py
+                        + (f"_lr{lr_tag(lr)}" if lr else ""))
+                out = Path(args.runs) / rel / name
+                cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
+                       "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
+                       "--out", str(out)] + (["--lr", repr(lr)] if lr else [])
+                if args.smoke:
+                    cmd += ["--smoke", "--device", "cpu"]
+                jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
+                             "mirror": Path(args.mirror) / rel / name if args.mirror else None})
     jobs.sort(key=lambda j: ("ssl" not in j["cond"], -j["rank"]))  # heaviest first
     return jobs
 
@@ -212,6 +221,9 @@ def main():
     p.add_argument("--frontend", choices=["fbank", "patch"], default="fbank",
                    help="encoder front end: filterbank frames + conv subsampling, or AST-style patches")
     p.add_argument("--seed", type=int, default=0, help="the run seed, W0 included (replicates: 1, 2, ...)")
+    p.add_argument("--lr", type=lambda s: [float(x) for x in s.split(",")], default=None,
+                   help="learning rates to sweep too, e.g. 1e-3,3e-4,1e-4 (default: the task's own); "
+                        "runs are then named ..._lr<lr>")
     p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
     p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
     p.add_argument("--lanes", type=int, default=2, help="runs at once per GPU")

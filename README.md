@@ -173,10 +173,13 @@ python -m tasks.sweep emotion --frontend patch   # the same sweep on the patch f
 ```
 
 Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,
-`intonation`, `intonation:pitch`, `emotion`, `speaker_id`. `intonation:pitch` adds `--use-pitch`.
-Its runs are named `lora_r<r>_s<seed>_pitch...` in `runs/intonation/`, and they are the intonation
-results. Plain `intonation` (log-mel only) is a control on the fbank front end: it stays at chance,
-with test macro-F1 0.27-0.38 for 3 classes, and r64 without SSL predicts "fall" for every phrase.
+`intonation`, `intonation:pitch`, `emotion`, `emotion:pitch`, `speaker_id`. The `:pitch` variants
+add `--use-pitch`. Their runs are named `lora_r<r>_s<seed>_pitch...` in the task's run directory,
+and they are the intonation and emotion results. Plain `intonation` and `emotion` (log-mel only)
+are fbank-only controls. Without pitch, intonation stays near chance (test macro-F1 0.27-0.35 for 3
+classes). `--lr 1e-3,3e-4,1e-4` also sweeps learning rates (runs `..._lr<lr>`). This is for the
+learning-rate pilot: at 1e-3, emotion, intonation and speaker ID runs often broke down right after
+warmup, their training loss rising back to chance level, while phoneme trained smoothly.
 Every run keeps the task's own defaults (steps, eval
 cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
 speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
