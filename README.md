@@ -179,10 +179,14 @@ and they are the intonation and emotion results. The fbank runs of plain `intona
 (log-mel only) came before pitch was added. They are kept for reference, but no further no-pitch runs
 are planned. Without pitch, intonation stays near chance (test macro-F1 0.27-0.35 for 3 classes).
 
-Every task uses learning rate 1e-3. At 1e-3, many emotion and intonation runs, mostly at r64 and
-above, break down right after the 500-step warmup: their training loss rises back to chance level.
-Phoneme trains smoothly. The reported score is the best dev checkpoint's, often from step 250-750.
-`--lr 1e-3,3e-4,1e-4` sweeps learning rates as well (runs `..._lr<lr>`); it is not used in the final sweeps.
+Phoneme uses learning rate 1e-3, the default for LoRA and head training, and trains smoothly. At
+1e-3, many emotion and intonation runs, mostly at r64 and above, broke down right after the 500-step
+warmup: their training loss rose back to chance level, and their best dev checkpoint came from step
+250-750. The final emotion, intonation and speaker ID sweeps (`emotion:pitch`, `intonation:pitch`,
+`speaker_id`) therefore run with `--lr 3e-4`, and their runs are named `..._lr3e-4`. Runs without the
+suffix used 1e-3: the no-pitch reference runs, and the first pitch runs (intonation:pitch fbank
+r64-r256, emotion:pitch r256 SSL runs on both front ends). `--lr` also takes a list
+(`--lr 1e-3,3e-4,1e-4`) to sweep learning rates.
 Every run keeps the task's own defaults (steps, eval
 cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
 speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
