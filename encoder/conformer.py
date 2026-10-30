@@ -3,7 +3,9 @@
 Block layout follows the paper: half-step FFN -> self-attention -> convolution ->
 half-step FFN -> LayerNorm, with a 4x convolutional subsampling front end
 (10 ms input frames -> 40 ms encoder frames). Alternative front end (cfg.frontend="patch"):
-AST-style linear embedding of spectrogram patches, emitting the same 40 ms frames.
+AST-style linear embedding of spectrogram patches, emitting the same 40 ms frames. Both front
+ends take the 80 log-mel bins only; input channels beyond them (cfg.in_dim > 80: log-F0 and
+voicing with --use-pitch) go through PitchEmbedding4, whose output is added to the front end's.
 
 Two deliberate deviations, both so that a frozen encoder is a fixed function:
   * Rotary position embeddings instead of Transformer-XL relative positions:
@@ -22,6 +24,7 @@ import torch.nn.functional as F
 
 # Encoder frame j summarises input frames [4j, 4j + 6]; its centre is input frame 4j + 3.
 SUBSAMPLING = 4
+N_MELS = 80  # input channels the front ends read; the rest go to PitchEmbedding4
 FRAME_OFFSET = 3
 
 
@@ -74,13 +77,12 @@ class PatchEmbedding4(nn.Module):
     time x frequency patches, each embedded by one shared linear projection (no nonlinearity).
 
     Patches are 7 frames x 16 bins with strides 4 (time) and 8 (frequency): 9 patches tile the
-    80 bins (extra input channels, e.g. pitch, are zero-padded into a 10th), and in time patch j
-    covers input frames 4j..4j+6, Conv2dSubsampling4's receptive field. Both front ends therefore
-    emit the same 40 ms frames (same output_lengths, SUBSAMPLING, FRAME_OFFSET), so the segment
-    readout and the SSL targets are unchanged. Unlike AST, the frequency patches of one time step
-    are merged into one token (concatenated, then projected to d_model) rather than each being a
-    token: that would make sequences 9x longer, and the Conformer's convolution, rotary positions
-    and the segment readout all run along time.
+    80 log-mel bins, and in time patch j covers input frames 4j..4j+6, Conv2dSubsampling4's
+    receptive field. Both front ends therefore emit the same 40 ms frames (same output_lengths,
+    SUBSAMPLING, FRAME_OFFSET), so the segment readout and the SSL targets are unchanged. Unlike
+    AST, the frequency patches of one time step are merged into one token (concatenated, then
+    projected to d_model) rather than each being a token: that would make sequences 9x longer,
+    and the Conformer's convolution, rotary positions and the segment readout all run along time.
     """
     TIME = 7
 
@@ -97,6 +99,26 @@ class PatchEmbedding4(nn.Module):
         b, e, t, f = x.shape
         x = self.out(x.permute(0, 2, 3, 1).reshape(b, t, f * e))
         return x, output_lengths(lengths)  # equals T' for T >= 7: (T - 7) // 4 + 1 == ((T - 1) // 2 - 1) // 2
+
+
+class PitchEmbedding4(nn.Module):
+    """Frame-level pitch channels (log-F0, voicing) -> d_model, added to the front end's output.
+
+    A linear map of each window of 7 input frames with stride 4, the receptive field and frame
+    rate of both front ends (for T >= 7, (T - 7) // 4 + 1 == output_lengths(T)). It is a separate
+    branch because Conv2dSubsampling4's unpadded convs never reach input bins 79 and above, so
+    channels appended to the 80 mel bins would be dropped; keeping the front ends at 80 bins also
+    leaves W0 of the front end and blocks identical with and without pitch (encoder/build.py).
+    """
+    TIME = 7
+
+    def __init__(self, n_channels, d_model):
+        super().__init__()
+        self.proj = nn.Conv1d(n_channels, d_model, kernel_size=self.TIME, stride=SUBSAMPLING)
+        self.proj.nonlinearity = "linear"  # read by encoder.build.init_weights: unit gain
+
+    def forward(self, x):
+        return self.proj(x.transpose(1, 2)).transpose(1, 2)  # B, T', d
 
 
 class RotaryEmbedding(nn.Module):
@@ -190,15 +212,18 @@ class Conformer(nn.Module):
         super().__init__()
         self.cfg = cfg
         assert cfg.frontend in FRONTENDS, cfg.frontend
-        self.subsample = (Conv2dSubsampling4(cfg.in_dim, cfg.subsample_channels, cfg.d_model) if cfg.frontend == "fbank"
-                          else PatchEmbedding4(cfg.in_dim, cfg.d_model, cfg.patch_freq, cfg.patch_freq_stride, cfg.patch_dim))
+        self.subsample = (Conv2dSubsampling4(N_MELS, cfg.subsample_channels, cfg.d_model) if cfg.frontend == "fbank"
+                          else PatchEmbedding4(N_MELS, cfg.d_model, cfg.patch_freq, cfg.patch_freq_stride, cfg.patch_dim))
+        self.pitch = PitchEmbedding4(cfg.in_dim - N_MELS, cfg.d_model) if cfg.in_dim > N_MELS else None
         self.in_drop = nn.Dropout(cfg.dropout)
         self.rope = RotaryEmbedding(cfg.head_dim, cfg.rope_base)
         self.blocks = nn.ModuleList(ConformerBlock(cfg) for _ in range(cfg.n_layers))
 
     def forward(self, feats, lengths, return_layers=False):
         """feats: (B, T, in_dim) at 10 ms; lengths: (B,). Returns (B, T', d), lengths'."""
-        x, lengths = self.subsample(feats, lengths)
+        x, lengths = self.subsample(feats[..., :N_MELS], lengths)
+        if self.pitch is not None:
+            x = x + self.pitch(feats[..., N_MELS:])
         x = self.in_drop(x)
         keep = torch.arange(x.shape[1], device=x.device)[None, :] < lengths[:, None]
         cos, sin = self.rope(x.shape[1], x.device)

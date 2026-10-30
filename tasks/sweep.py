@@ -66,7 +66,8 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "phoneme": ("tasks.phoneme.train", [], "phoneme"),
     **{f"place_manner:{t}": ("tasks.place_manner.train", ["--target", t], f"place_manner_{t}")
        for t in ("manner", "place", "voicing")},
-    "intonation": ("tasks.intonation.train", [], "intonation"),
+    "intonation": ("tasks.intonation.train", [], "intonation"),  # log-mel only: the no-pitch control
+    "intonation:pitch": ("tasks.intonation.train", ["--use-pitch"], "intonation"),  # the final intonation runs
     "emotion": ("tasks.emotion.train", [], "emotion"),
     "speaker_id": ("tasks.speaker_id.train", [], "speaker_id"),
 }
@@ -81,7 +82,7 @@ def plan(args):
     for cond in args.conditions:
         flags, suffix = CONDITIONS[cond]
         for rank in args.ranks:
-            name = f"lora_r{rank}_s{args.seed}{suffix}"
+            name = f"lora_r{rank}_s{args.seed}{'_pitch' if '--use-pitch' in extra else ''}{suffix}"  # as common/cli.py
             out = Path(args.runs) / rel / name
             cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
                    "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,

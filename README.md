@@ -67,6 +67,17 @@ For one seed the four blocks of W0 are identical under either front end (`encode
 so a comparison isolates the front end. Patch runs live under `<encoder>_patch`
 (e.g. `runs/phoneme/d1024_L4_patch/`).
 
+Pitch (`--use-pitch`) appends two channels to the 80 mel bins: log-F0 relative to the item's
+voiced mean (interpolated through unvoiced frames) and a voicing flag. They are standardised with
+fixed constants (`common/data.py`), as the mel bins are. Both front ends read the 80 mel bins only,
+and the pitch channels go through a separate branch, `PitchEmbedding4`. This is a linear map of each
+7-frame window with stride 4 (the front ends' receptive field and frame rate), 15.4k parameters for
+d1024. The branch is drawn from its own stream of the seed (unit-gain init) and added to the front
+end's output. W0 of the front end and blocks is therefore the same with and without pitch, and
+pitch enters the same way under both front ends. It is a separate branch because
+`Conv2dSubsampling4`'s unpadded convs never reach input bins 79 and above: channels appended to its
+input would be dropped. Bin 79, the top mel bin, is unseen by the fbank front end for every task.
+
 Memory: `python -m encoder.memcheck` estimated ~0.29 MB of bf16 activations per input frame
 for d512_L16 (LoRA); shallower, wider encoders need less per frame (activations scale with
 depth x width), so 24k input frames per batch fit a 12 GB RTX 3080 Ti comfortably.
@@ -162,7 +173,11 @@ python -m tasks.sweep emotion --frontend patch   # the same sweep on the patch f
 ```
 
 Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,
-`intonation`, `emotion`, `speaker_id`. Every run keeps the task's own defaults (steps, eval
+`intonation`, `intonation:pitch`, `emotion`, `speaker_id`. `intonation:pitch` adds `--use-pitch`.
+Its runs are named `lora_r<r>_s<seed>_pitch...` in `runs/intonation/`, and they are the intonation
+results. Plain `intonation` (log-mel only) is a control on the fbank front end: it stays at chance,
+with test macro-F1 0.27-0.38 for 3 classes, and r64 without SSL predicts "fall" for every phrase.
+Every run keeps the task's own defaults (steps, eval
 cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
 speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
 checkpoint. Phoneme and place/manner keep patience 5; every phoneme run reached 20k steps anyway.

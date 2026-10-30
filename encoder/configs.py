@@ -13,7 +13,7 @@ The default trades the last bit of retention for four blocks to analyse layer by
 """
 from dataclasses import replace
 
-from .conformer import ConformerConfig
+from .conformer import N_MELS, ConformerConfig
 
 CONFIGS = {
     "d384_L28": ConformerConfig(d_model=384, n_layers=28, n_heads=6),
@@ -41,16 +41,18 @@ TARGETS = {
 
 
 def analytic_params(cfg: ConformerConfig, in_dim=None):
-    """Closed form: 23d^2 + (K+30)d per block, plus the front end (conv subsampling or patches)."""
+    """Closed form: 23d^2 + (K+30)d per block, plus the front end (conv subsampling or patches,
+    on the 80 mel bins) and the pitch branch for channels beyond them."""
     d, c, in_dim = cfg.d_model, cfg.subsample_channels, in_dim or cfg.in_dim
     block = 23 * d * d + (cfg.conv_kernel + 30) * d
     if cfg.frontend == "patch":
-        e, n_freq = cfg.patch_dim, -(-max(0, in_dim - cfg.patch_freq) // cfg.patch_freq_stride) + 1
+        e, n_freq = cfg.patch_dim, -(-max(0, N_MELS - cfg.patch_freq) // cfg.patch_freq_stride) + 1
         front = (7 * cfg.patch_freq * e + e) + (n_freq * e * d + d)
     else:
-        freq = ((in_dim - 1) // 2 - 1) // 2
+        freq = ((N_MELS - 1) // 2 - 1) // 2
         front = (9 * c + c) + (9 * c * c + c) + (c * freq * d + d)
-    return cfg.n_layers * block + front
+    pitch = (in_dim - N_MELS) * 7 * d + d if in_dim > N_MELS else 0
+    return cfg.n_layers * block + front + pitch
 
 
 def lora_params(cfg: ConformerConfig, rank, targets="attn"):
