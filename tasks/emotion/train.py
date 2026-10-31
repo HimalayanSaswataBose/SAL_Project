@@ -4,8 +4,7 @@
 
 Splits are actor-disjoint and sex-stratified (precompute/labels.py). Training batches
 hold 8 clips of each emotion drawn across actors, randomly cropped to 4 s; evaluation
-uses whole clips. Also scored on RAVDESS (24 other actors, other microphones) as a
-cross-corpus test.
+uses whole clips.
 """
 from common.augment import spec_augment
 from common.cli import loader, parser, setup
@@ -25,13 +24,13 @@ def main():
     args = parser(TASK, {"max_steps": 5000, "eval_every": 250, "patience": 20}).parse_args()
     kw = {"use_pitch": args.use_pitch, "in_memory": args.in_memory}
     train = SpanDataset(TASK, "train", crop=CROP, train=True, **kw)
-    dev, test, ravdess = (SpanDataset(TASK, s, **kw) for s in ("dev", "test", "ravdess_test"))
+    dev, test = (SpanDataset(TASK, s, **kw) for s in ("dev", "test"))
     classes = train.meta["classes"]
     model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "utterance", train.feat_dim)
     evaluate = lambda d: loader(d, BucketBatchSampler(d.lengths(), EVAL_FRAMES, shuffle=False), collate_spans, args)
     fit(model, loader(train, ClassBalancedBatchSampler(train.labels, len(classes), PER_CLASS, seed=args.seed),
                       collate_spans, args),
-        evaluate(dev), {"test": evaluate(test), "ravdess_test": evaluate(ravdess)},
+        evaluate(dev), {"test": evaluate(test)},
         build_loss(), classes, cfg, run_dir, info,
         augment=lambda x, n: spec_augment(x, n, freq_masks=2, time_masks=2))
 

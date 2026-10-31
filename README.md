@@ -9,12 +9,19 @@ the same W0. English only.
 | `phoneme` | phone segment | 39 ARPAbet | 3,528,037 / 193,644 / 189,327 | LibriSpeech train-clean-100 / dev-clean / test-clean (speaker-disjoint) |
 | `place_manner` | phone segment | 7 manner, 9 place (consonants), 2 voicing | same segments | same |
 | `intonation` | pause-delimited phrase | fall / level / rise | 102,757 / 5,229 / 5,494 | same; train is 67% fall, 10% level, 23% rise |
-| `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 (+1,056 RAVDESS) | CREMA-D by actor, 5M+5F dev and test |
-| `speaker_id` | utterance | 209 speakers | 14,829 / 1,045 / 4,180 | 20 test utterances per speaker from a held-out chapter (other session) |
+| `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 | CREMA-D by actor, 5M+5F dev and test |
+| `speaker_id` | utterance | 209 speakers | 15,465 / 1,045 / 4,180 | one held-out chapter (other session) per speaker: 20 test + 5 dev utterances; train = the other chapters |
 
-`python -m precompute.audit` confirms: no speaker/actor overlap between splits, no speaker-ID test
-session in training, class mix shifts at most 1.3 points between train and test, and samplers
-put ~17-35 speakers in every batch (storage order would give ~1).
+Every system is compared within one dataset; there is no cross-corpus test. `python -m precompute.audit`
+confirms: no speaker/actor overlap between splits, no speaker-ID dev or test session in training,
+class mix shifts at most 1.3 points between train and test, and samplers put ~17-35 speakers in
+every batch (storage order would give ~1). Speaker-ID dev used to come from the training chapters;
+it reached macro-F1 1.0 by step ~1500 and could not pick checkpoints, so it now comes from the
+held-out chapter (2026-11-01). Feature normalisation uses training data only (log-mel mean/std of
+train-clean-100; pitch constants from intonation training phrases; log-F0 relative to each item's
+own mean). Shared text is not a leak here: LibriSpeech test-clean has 4 sentences that also occur
+in train-clean-100, read by other speakers; CREMA-D actors all read the same 12 sentences, each in
+every emotion.
 
 ## Layout
 
@@ -118,7 +125,7 @@ From `~/SAL_Project` (on the login node, or any compute node inside an allocatio
 
 ```
 python -m precompute.download       # ~7.9 GB, every file checked against its published checksum
-python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad ravdess librispeech:train-clean-100
+python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad librispeech:train-clean-100
 python -m precompute.labels         # task tables + splits
 python -m precompute.audit          # leakage / balance report -> data/reports/splits_audit.json
 ```

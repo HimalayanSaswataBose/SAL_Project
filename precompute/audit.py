@@ -3,8 +3,9 @@
     python -m precompute.audit       # prints a summary, writes data/reports/splits_audit.json
 
 Split checks: speaker (or actor) overlap between splits, class-distribution shift between
-train and test, sex balance. For speaker ID, where speakers are shared by design, the
-check is that no test chapter (recording session) appears in training.
+train and test, sex balance; for the LibriSpeech tasks, identical transcripts across splits
+(the same sentence read by different speakers). For speaker ID, where speakers are shared by
+design, the check is that no dev or test chapter (recording session) appears in training.
 Batch checks: one simulated epoch of the task's sampler vs. reading in storage order --
 distinct speakers per batch, the largest single-speaker share of a batch, class
 proportions per batch and how much of the training split one epoch covers.
@@ -49,10 +50,10 @@ def batch_stats(batches, speakers, labels=None, n_classes=None):
 def audit_task(task, sex_of):
     meta = json.loads((TASKS / task / "meta.json").read_text())
     tables = {s: dict(np.load(TASKS / task / f"{s}.npz")) for s in meta["sources"]}
-    speakers, report = {}, {"splits": {}}
+    speakers, texts, report = {}, {}, {"splits": {}}
     for split, t in tables.items():
         idx = index_columns(meta["sources"][split], ["speaker", "n_frames"] + (
-            ["chapter"] if meta["sources"][split].startswith("librispeech") else []))
+            ["chapter", "text"] if meta["sources"][split].startswith("librispeech") else []))
         spk = idx.speaker.to_numpy()[t["utt"]]
         speakers[split] = set(spk.tolist())
         label_key = "label" if "label" in t else "manner"
@@ -60,8 +61,9 @@ def audit_task(task, sex_of):
         names = meta.get("classes") or meta["manner_classes"]
         dist = np.bincount(lab, minlength=len(names)) / len(lab)
         corpus = meta["sources"][split].split("/")[0]
-        sexes = [("M" if int(s) % 2 else "F") if corpus == "ravdess" else sex_of[corpus].get(s, "?")
-                 for s in speakers[split]]  # RAVDESS: odd-numbered actors are male
+        sexes = [sex_of[corpus].get(s, "?") for s in speakers[split]]
+        if corpus == "librispeech":
+            texts[split] = set(" ".join(x.upper().split()) for x in idx.text.to_numpy()[np.unique(t["utt"])])
         report["splits"][split] = {"items": int(len(lab)), "speakers": len(speakers[split]),
                                    "female": sexes.count("F"), "male": sexes.count("M"),
                                    "class_share": {n: round(float(p), 4) for n, p in zip(names, dist)}}
@@ -71,15 +73,17 @@ def audit_task(task, sex_of):
     splits = [s for s in ("train", "dev", "test") if s in speakers]
     overlap = {f"{a}&{b}": len(speakers[a] & speakers[b]) for i, a in enumerate(splits) for b in splits[i + 1:]}
     report["speaker_overlap"] = overlap
+    if task != "speaker_id" and texts:  # speaker ID splits one corpus split by chapter
+        report["identical_transcripts"] = {f"{a}&{b}": len(texts[a] & texts[b])
+                                           for i, a in enumerate(splits) for b in splits[i + 1:]}
     tr = np.array(list(report["splits"]["train"]["class_share"].values()))
     te = np.array(list(report["splits"]["test"]["class_share"].values()))
     report["max_class_share_shift_train_vs_test"] = round(float(np.abs(tr - te).max()), 4)
     if task == "speaker_id":
-        test_t = tables["test"]
-        ch = train_idx.chapter.to_numpy()
-        train_sessions = set(zip(train_idx.speaker.to_numpy()[train_utt], ch[train_utt]))
-        test_sessions = set(zip(train_idx.speaker.to_numpy()[test_t["utt"]], ch[test_t["utt"]]))
-        report["test_sessions_seen_in_train"] = len(train_sessions & test_sessions)
+        spk, ch = train_idx.speaker.to_numpy(), train_idx.chapter.to_numpy()
+        sessions = {s: set(zip(spk[tables[s]["utt"]], ch[tables[s]["utt"]])) for s in splits}
+        report["test_sessions_seen_in_train"] = len(sessions["train"] & sessions["test"])
+        report["dev_sessions_seen_in_train"] = len(sessions["train"] & sessions["dev"])
 
     kind, arg = SAMPLERS[task]
     if kind == "bucket":
@@ -113,7 +117,9 @@ def main():
             print(f"  {split:13s} {v['items']:>9,} items  {v['speakers']:>3} speakers (F {v['female']}, M {v['male']})")
         print(f"  speaker overlap {r['speaker_overlap']}  max class-share shift train/test "
               f"{r['max_class_share_shift_train_vs_test']}"
-              + (f"  test sessions in train {r['test_sessions_seen_in_train']}" if "test_sessions_seen_in_train" in r else ""))
+              + (f"  test/dev sessions in train {r['test_sessions_seen_in_train']}/{r['dev_sessions_seen_in_train']}"
+                 if "test_sessions_seen_in_train" in r else "")
+              + (f"  identical transcripts {r['identical_transcripts']}" if "identical_transcripts" in r else ""))
         print(f"  batches  sampler: {s['distinct_speakers_per_batch']['mean']} speakers/batch, largest share "
               f"{s['largest_speaker_share']['mean']}  |  storage order: {o['distinct_speakers_per_batch']['mean']} "
               f"speakers/batch, largest share {o['largest_speaker_share']['mean']}")

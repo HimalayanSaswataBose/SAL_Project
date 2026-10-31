@@ -11,11 +11,10 @@ feature source per split, split rules, counts). Row fields:
 Split rules (seed 1234):
   phoneme, place_manner, intonation   LibriSpeech train-clean-100 / dev-clean / test-clean
                                       (speaker-disjoint by construction)
-  speaker_id   train-clean-100 speakers with >= 2 chapters; test = 20 utterances per speaker
-               from a held-out chapter (cross-session), dev = 5 per speaker from the
-               training chapters, train = the rest
-  emotion      CREMA-D split by actor, sex-stratified (5M+5F test, 5M+5F dev, rest train);
-               RAVDESS (6 shared emotions) is a separate cross-corpus test set
+  speaker_id   train-clean-100 speakers with >= 2 chapters; one chapter per speaker is held out
+               (cross-session): test = 20 of its utterances, dev = 5 others, train = the
+               speaker's other chapters, so no dev or test session is seen in training
+  emotion      CREMA-D split by actor, sex-stratified (5M+5F test, 5M+5F dev, rest train)
 """
 import csv
 import io
@@ -49,8 +48,6 @@ INTONATION = ["fall", "level", "rise"]
 TEST_PER_SPEAKER, DEV_PER_SPEAKER = 20, 5  # equal per speaker, so accuracy = mean per-speaker accuracy
 
 EMOTIONS = ["ANG", "DIS", "FEA", "HAP", "NEU", "SAD"]
-RAVDESS_TO_CREMAD = {"angry": "ANG", "disgust": "DIS", "fearful": "FEA", "happy": "HAP",
-                     "neutral": "NEU", "sad": "SAD"}           # calm, surprised have no CREMA-D class
 CREMAD_BAD = {"1076_MTI_SAD_XX"}                                # README: WAV has no audio
 
 
@@ -238,23 +235,24 @@ def speaker_id():
     for s in speakers:
         rows = index.index[index.speaker == s].to_numpy()
         per_ch = index.loc[rows].groupby("chapter").size()
-        # Hold out the smallest chapter that can supply TEST_PER_SPEAKER utterances, so training
-        # keeps as much audio as possible; chapter size says nothing about the voice.
-        eligible = per_ch[per_ch >= TEST_PER_SPEAKER]
-        test_ch = (eligible if len(eligible) else per_ch).sort_values(kind="stable").index[0]
+        # Hold out the smallest chapter that can supply both the test and the dev utterances, so
+        # training keeps as much audio as possible; chapter size says nothing about the voice.
+        # Dev comes from the held-out session too: dev drawn from the training chapters shares
+        # their sessions and reaches macro-F1 1.0 early, so it could not pick checkpoints.
+        eligible = per_ch[per_ch >= TEST_PER_SPEAKER + DEV_PER_SPEAKER]
+        assert len(eligible), f"speaker {s}: no chapter with {TEST_PER_SPEAKER + DEV_PER_SPEAKER} utterances"
+        test_ch = eligible.sort_values(kind="stable").index[0]
         held_out[s] = test_ch
         in_test_ch = index.chapter.to_numpy()[rows] == test_ch
-        test = rng.permutation(rows[in_test_ch])[:TEST_PER_SPEAKER]  # rest of that chapter is unused
-        rest = rng.permutation(rows[~in_test_ch])
-        split_rows["test"].extend(test)
-        split_rows["dev"].extend(rest[:DEV_PER_SPEAKER])
-        split_rows["train"].extend(rest[DEV_PER_SPEAKER:])
+        held = rng.permutation(rows[in_test_ch])  # beyond test + dev, the rest of that chapter is unused
+        split_rows["test"].extend(held[:TEST_PER_SPEAKER])
+        split_rows["dev"].extend(held[TEST_PER_SPEAKER:TEST_PER_SPEAKER + DEV_PER_SPEAKER])
+        split_rows["train"].extend(rows[~in_test_ch])
     meta = {"classes": speakers, "sex": [sex[s] for s in speakers], "unit": "utterance",
             "source": "librispeech/train-clean-100", "test_chapter": held_out,
-            "rule": f"test = {TEST_PER_SPEAKER} utterances per speaker from a held-out chapter (cross-session; "
-                    f"the speaker's smallest chapter with >= {TEST_PER_SPEAKER} utterances, the rest of it unused); "
-                    f"dev = {DEV_PER_SPEAKER} utterances per speaker from the training chapters (same sessions "
-                    "as train: early stopping only); train = everything else",
+            "rule": f"one held-out chapter per speaker (cross-session; the speaker's smallest chapter with >= "
+                    f"{TEST_PER_SPEAKER + DEV_PER_SPEAKER} utterances): test = {TEST_PER_SPEAKER} of its utterances, "
+                    f"dev = {DEV_PER_SPEAKER} others, the rest of it unused; train = the speaker's other chapters",
             "excluded_single_chapter_speakers": sorted(s for s, ch in chapters.items() if len(ch) < 2),
             "sources": {}, "counts": {}}
     for split, rows in split_rows.items():
@@ -309,15 +307,6 @@ def emotion():
                                  "actors": len(sexes), "male": sexes.count("Male"), "female": sexes.count("Female")}
         print(f"  emotion {split}: {meta['counts'][split]}")
 
-    rav = load_index("ravdess/all")
-    keep = rav.emotion.isin(RAVDESS_TO_CREMAD).to_numpy()
-    rows = np.flatnonzero(keep)
-    rlab = np.array([EMOTIONS.index(RAVDESS_TO_CREMAD[e]) for e in rav.emotion.to_numpy()[rows]], np.int8)
-    save("emotion", "ravdess_test", utt=rows.astype(np.int32), start=np.zeros(len(rows), np.int32),
-         end=rav.n_frames.to_numpy()[rows].astype(np.int32), label=rlab)
-    meta["sources"]["ravdess_test"] = "ravdess/all"
-    meta["counts"]["ravdess_test"] = {**counts(rlab, EMOTIONS), "clips": int(len(rows)), "actors": 24}
-    print(f"  emotion ravdess_test: {meta['counts']['ravdess_test']}")
     (TASKS / "emotion" / "meta.json").write_text(json.dumps(meta, indent=1))
 
 

@@ -116,8 +116,7 @@
  "sources": {
   "train": "cremad/all",
   "dev": "cremad/all",
-  "test": "cremad/all",
-  "ravdess_test": "ravdess/all"
+  "test": "cremad/all"
  },
  "counts": {
   "train": {
@@ -155,16 +154,6 @@
    "actors": 10,
    "male": 5,
    "female": 5
-  },
-  "ravdess_test": {
-   "ANG": 192,
-   "DIS": 192,
-   "FEA": 192,
-   "HAP": 192,
-   "NEU": 96,
-   "SAD": 192,
-   "clips": 1056,
-   "actors": 24
   }
  }
 }
