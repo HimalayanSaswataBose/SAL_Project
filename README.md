@@ -194,6 +194,13 @@ warmup: their training loss rose back to chance level, and their best dev checkp
 suffix used 1e-3: the no-pitch reference runs, and the first pitch runs (intonation:pitch fbank
 r64-r256, emotion:pitch r256 SSL runs on both front ends). `--lr` also takes a list
 (`--lr 1e-3,3e-4,1e-4`) to sweep learning rates.
+
+Baselines at the two ends of the rank axis: `--mode full` (every encoder weight trains, starting
+from the same W0; all four conditions; runs `full_s<seed>...`) and `--mode head` (frozen W0, only
+the decoder trains; base condition only; runs `head_s<seed>...`). Full runs use lr 3e-4 on every
+task, run one per GPU, and keep the LoRA runs' 24k-frame phoneme batches. Head runs use the
+task's LoRA learning rate (phoneme 1e-3, the others 3e-4).
+
 Every run keeps the task's own defaults (steps, eval
 cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
 speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
