@@ -266,6 +266,7 @@ def integrated_gradients(model, items, targets, device, max_frames, steps, rule=
         for k, (i, c) in enumerate(pairs):
             grads[i] += g[k, : len(items[i][0])] * weights[c]
     maps = [it[0] * g for it, g in zip(items, grads)]
+    integrated_gradients.mean_grads = grads  # path-averaged gradients (sensitivity, without x input)
     f_x = forward_scores(model, items, device, max_frames)
     f_0 = forward_scores(model, items, device, max_frames, transform=lambda x, i, c: torch.zeros_like(x))
     gap = np.array([abs(m.sum() - (f_x[i, t] - f_0[i, t])) / max(1e-6, abs(f_x[i, t] - f_0[i, t]))
@@ -376,6 +377,18 @@ def analyse(task, frontend, model_name, args):
     ig, gap = integrated_gradients(model, items, targets, args.device, args.max_frames, args.steps)
     occ = occlusion(model, items, targets, labels, args.device, args.max_frames, pitch, kind == "segment")
     ig_bands, ig_time = summarise(ig, items, kind)
+    grads = integrated_gradients.mean_grads
+    grad_bands, _ = summarise(grads, items, kind)
+    extra = {"grad_bands": grad_bands}
+    if kind == "segment":  # inside the target segment only: |IG|, |path-averaged gradient|, |input| per channel
+        def seg_profile(arrs):
+            out = []
+            for a, it in zip(arrs, items):
+                v = np.abs(a[it[1][0]:it[1][1]]).sum(0)
+                out.append(v / (v.sum() or 1.0))
+            return np.asarray(out, np.float32)
+        extra.update(ig_seg_bands=seg_profile(ig), grad_seg_bands=seg_profile(grads),
+                     x_seg_bands=seg_profile([it[0] for it in items]))
     cam_bands, cam_time = summarise(cams, items, kind)
     sal_bands, _ = summarise(sal, items, kind)
     keep = []
@@ -388,7 +401,7 @@ def analyse(task, frontend, model_name, args):
                 (("feats", items[i][0]), ("ig", ig[i]), ("cam", cams[i]))}
     np.savez_compressed(out / f"{model_name}.npz", labels=labels, preds=np.asarray(targets), gap=gap,
                         ig_bands=ig_bands, ig_time=ig_time, cam_bands=cam_bands, cam_time=cam_time,
-                        sal_bands=sal_bands, segs=np.array([it[1] if it[1] else (-1, -1) for it in items]),
+                        sal_bands=sal_bands, **extra, segs=np.array([it[1] if it[1] else (-1, -1) for it in items]),
                         item_utt=np.array([it[3][0] for it in items]), item_start=np.array([it[3][1] for it in items]),
                         example_index=np.asarray(keep), **{k: v.astype(np.float16) for k, v in examples.items()})
     summary = {"task": task, "frontend": frontend, "model": model_name, "run": str(path),
