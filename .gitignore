@@ -8,3 +8,5 @@
 /runs/
 __pycache__/
 *.pyc
+# Session scratch (one-off scripts, logs, chain.py): kept in the working tree, not part of the code
+/sal_scratch/
