@@ -23,6 +23,109 @@ own mean). Shared text is not a leak here: LibriSpeech test-clean has 4 sentence
 in train-clean-100, read by other speakers; CREMA-D actors all read the same 12 sentences, each in
 every emotion.
 
+## Results (seed 0, test macro-F1)
+
+| Task | Front end | Head only | LoRA r8 | r16 | r32 | r64 | r128 | r256 | Full rank (base / mrec / vicreg / vicreg_mrec) | Published best on the same corpus | Model (params) | Ref. |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| phoneme | fbank | .573 | .803 | .830 | .849 | .860 | .864 | .872 | .943 / .944 / .945 / .945 | PER 2.6% (SUPERB PR); WavLM Large 3.06% | SPEAR-s Large (327M); WavLM Large (317M) | [1], [2] |
+| phoneme | patch | .609 | .803 | .829 | .844 | .854 | .860 | .867 | .938 / .939 / .942 / .942 | | | |
+| intonation | fbank | .554 | .922 | .921 | .923 | .924 | .927 | .925 | .911 / .919 / .914 / .907 | none: the labels are this project's F0 rule | - | - |
+| intonation | patch | .572 | .912 | .915 | .917 | .916 | .922 | .916 | .892 / .895 / .880 / .892 | | | |
+| emotion | fbank | .528 | .591 | .575 | .598 | .598 | .593 | .601 | .614 / .639 / .625 / .649 | macro-F1 .676 (speaker-independent); .766 (speaker-dependent) | XLS-R 1B (965M); Whisper large-v3 encoder (~635M) | [3], [4] |
+| emotion | patch | .499 | .589 | .587 | .581 | .585 | .591 | .584 | .643 / .590 / .629 / .617 | | | |
+| speaker_id | fbank | .528 | .743 | .753 | .760 | .764 | .775 | .781 | .782 / .785 / .790 / .802 | 99.04% accuracy, 2,484 speakers; 97.4%, 251 speakers | SincNet (~27M*); CPC linear probe | [5], [6] |
+| speaker_id | patch | .723 | .746 | .762 | .760 | .770 | .775 | .779 | .782 / .784 / .784 / .782 | | | |
+
+LoRA cells are the mean of the four conditions (base, mrec = SSL masked reconstruction,
+vicreg, vicreg_mrec); every value is in the table below. Head only = frozen W0, base condition.
+Trainable encoder parameters: head 0; LoRA r8 0.26M, r16 0.52M, r32 1.05M, r64 2.1M, r128 4.2M,
+r256 8.4M (attention projections, 4 blocks); full rank 102.3M (fbank) / 101.5M (patch). Every
+system also trains the MLP decoder. Run times on one GPU: full-rank phoneme 47-89 min,
+speaker ID 23-40, intonation 17-30, emotion 11-19; head only 5-19 min.
+
+The published numbers are reference points, not like-for-like comparisons. Every one of them uses an
+encoder pre-trained on thousands of hours of speech (WavLM Large: 94k h), while W0 here is random
+and sees only the task's training split. Each also differs from these tasks in metric or split:
+
+- **Phoneme.** SUPERB PR [7] freezes the pre-trained encoder, trains a linear CTC head on
+  train-clean-100 and scores phone error rate (PER) on test-clean; the task here classifies
+  force-aligned segments (39 phones, macro-F1) on the same splits. The closest classification protocol,
+  CPC's 41-phone frame accuracy within train-clean-100 [6], gives 64.6% for a linear probe on CPC and
+  74.6% for a supervised encoder.
+- **Intonation.** No public benchmark uses fall / level / rise labels from the phrase-final F0. The
+  nearest prosody benchmarks test other things: ProsAudit [8] tests prosodic boundaries, and
+  SUPERB-prosody [9] tests sarcasm and persuasiveness.
+- **Emotion.** EMO-SUPERB [3] splits CREMA-D into 5 speaker-disjoint folds, as here, but scores the
+  voice-only crowd labels (perceived emotion); the task here scores the intended emotion. EmoBox [4]
+  uses the intended labels, but its CREMA-D split puts all 91 actors in both train and test
+  (`data/cremad/fold_1` in its repository, checked 2026-11-02).
+- **Speaker ID.** SincNet [5] uses all 2,484 LibriSpeech speakers, 12-15 s of training speech per
+  speaker and 2-6 s test sentences, drawn at random (sentence error 0.96%). CPC [6] uses the 251
+  train-clean-100 speakers and frame-level labels. Neither keeps test sessions out of training; the
+  test chapter here is unseen (209 speakers).
+  \*Not reported: ~27M counted from the published layer sizes for 2,484 classes.
+
+<details><summary>Every LoRA and full-rank value (test macro-F1)</summary>
+
+| Task | Front end | Condition | r8 | r16 | r32 | r64 | r128 | r256 | Full |
+|---|---|---|---|---|---|---|---|---|---|
+| phoneme | fbank | base | .803 | .827 | .848 | .858 | .863 | .869 | .943 |
+| phoneme | fbank | mrec | .806 | .832 | .849 | .859 | .864 | .870 | .944 |
+| phoneme | fbank | vicreg | .803 | .830 | .850 | .861 | .866 | .874 | .945 |
+| phoneme | fbank | vicreg_mrec | .801 | .833 | .849 | .861 | .865 | .874 | .945 |
+| phoneme | patch | base | .801 | .829 | .842 | .853 | .857 | .864 | .938 |
+| phoneme | patch | mrec | .801 | .825 | .839 | .851 | .857 | .865 | .939 |
+| phoneme | patch | vicreg | .809 | .833 | .848 | .856 | .863 | .870 | .942 |
+| phoneme | patch | vicreg_mrec | .803 | .829 | .847 | .857 | .862 | .868 | .942 |
+| intonation | fbank | base | .925 | .923 | .922 | .923 | .930 | .923 | .911 |
+| intonation | fbank | mrec | .920 | .925 | .923 | .917 | .923 | .925 | .919 |
+| intonation | fbank | vicreg | .920 | .918 | .929 | .923 | .925 | .924 | .914 |
+| intonation | fbank | vicreg_mrec | .924 | .919 | .918 | .931 | .931 | .928 | .907 |
+| intonation | patch | base | .909 | .919 | .919 | .912 | .913 | .916 | .892 |
+| intonation | patch | mrec | .912 | .908 | .912 | .909 | .916 | .908 | .895 |
+| intonation | patch | vicreg | .912 | .918 | .918 | .919 | .932 | .919 | .880 |
+| intonation | patch | vicreg_mrec | .916 | .916 | .920 | .923 | .928 | .921 | .892 |
+| emotion | fbank | base | .597 | .616 | .605 | .582 | .603 | .606 | .614 |
+| emotion | fbank | mrec | .621 | .607 | .601 | .602 | .589 | .594 | .639 |
+| emotion | fbank | vicreg | .570 | .542 | .593 | .602 | .580 | .605 | .625 |
+| emotion | fbank | vicreg_mrec | .576 | .534 | .594 | .608 | .600 | .599 | .649 |
+| emotion | patch | base | .621 | .576 | .590 | .577 | .606 | .579 | .643 |
+| emotion | patch | mrec | .569 | .609 | .593 | .582 | .597 | .573 | .590 |
+| emotion | patch | vicreg | .598 | .570 | .578 | .588 | .582 | .591 | .629 |
+| emotion | patch | vicreg_mrec | .569 | .592 | .564 | .593 | .580 | .592 | .617 |
+| speaker_id | fbank | base | .744 | .752 | .762 | .765 | .779 | .788 | .782 |
+| speaker_id | fbank | mrec | .741 | .756 | .763 | .771 | .775 | .774 | .785 |
+| speaker_id | fbank | vicreg | .743 | .751 | .760 | .756 | .773 | .786 | .790 |
+| speaker_id | fbank | vicreg_mrec | .742 | .754 | .754 | .765 | .772 | .777 | .802 |
+| speaker_id | patch | base | .750 | .763 | .764 | .771 | .781 | .780 | .782 |
+| speaker_id | patch | mrec | .760 | .770 | .767 | .771 | .784 | .778 | .784 |
+| speaker_id | patch | vicreg | .732 | .756 | .759 | .758 | .769 | .776 | .784 |
+| speaker_id | patch | vicreg_mrec | .742 | .758 | .749 | .780 | .766 | .782 | .782 |
+
+</details>
+
+The fbank speaker-ID head-only run peaked on dev at step 1500 (.51) and fell to .38 by step 10000
+(the decoder overfits); its test score is from the step-1500 checkpoint.
+
+References:
+1. X. Yang, Y. Yang, Z. Jin, Z. Cui, W. Wu, B. Li, C. Zhang, P. Woodland. SPEAR: A Unified SSL
+   Framework for Learning Speech and Audio Representations. ICML 2026. arXiv:2510.25955.
+2. S. Chen et al. WavLM: Large-Scale Self-Supervised Pre-Training for Full Stack Speech Processing.
+   IEEE JSTSP 16(6), 2022. arXiv:2110.13900.
+3. H. Wu et al. EMO-SUPERB: An In-depth Look at Speech Emotion Recognition. arXiv:2402.13018, 2024.
+4. Z. Ma, M. Chen, H. Zhang, Z. Zheng et al. EmoBox: Multilingual Multi-corpus Speech Emotion
+   Recognition Toolkit and Benchmark. Interspeech 2024. arXiv:2406.07162.
+5. M. Ravanelli, Y. Bengio. Speaker Recognition from Raw Waveform with SincNet. IEEE SLT 2018.
+   arXiv:1808.00158.
+6. A. van den Oord, Y. Li, O. Vinyals. Representation Learning with Contrastive Predictive Coding.
+   arXiv:1807.03748, 2018.
+7. S. Yang et al. SUPERB: Speech processing Universal PERformance Benchmark. Interspeech 2021.
+   arXiv:2105.01051.
+8. M. de Seyssel et al. ProsAudit, a prosodic benchmark for self-supervised speech models.
+   Interspeech 2023. arXiv:2302.12057.
+9. G.-T. Lin et al. On the Utility of Self-supervised Models for Prosody-related Tasks. IEEE SLT 2022.
+   arXiv:2210.07185.
+
 ## Layout
 
 ```
