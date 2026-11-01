@@ -22,7 +22,7 @@ import numpy as np
 
 from analysis.attribution import MEL_BANDS, TASKS, mel_centres_hz
 from common.cli import encoder_dir
-from common.phonetics import MANNER, MANNERS, PHONES
+from common.phonetics import MANNER, MANNERS, PHONES  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ["head", "lora_r8", "lora_r64", "lora_r256", "full"]
@@ -95,12 +95,93 @@ def summarise(att):
                                      for k, n in enumerate(names)}
                 rec["temporal"] = tstat(np.ones(len(lab), bool))
                 rec["temporal_by_group"] = {g: tstat(g_arr == g) for g in order if (g_arr == g).any()}
+                if "ig_seg_bands" in z.files:  # phoneme: inside the target segment only
+                    rec["in_segment"] = {}
+                    for name in ("ig_seg_bands", "grad_seg_bands", "x_seg_bands"):
+                        arr = z[name].astype(float)[:, :80]
+                        arr = arr / np.maximum(arr.sum(1, keepdims=True), 1e-12)
+                        overall = arr.mean(0)
+                        per = {}
+                        for g in order:
+                            sel = g_arr == g
+                            if sel.any():
+                                prof = arr[sel].mean(0)
+                                per[g] = {"n": int(sel.sum()), "spectrum": prof.round(5).tolist(),
+                                          "regions": {f"{a}-{b}": float(prof[region_of == k].sum()) for k, (a, b) in enumerate(REGIONS)},
+                                          "ratio_to_mean": {f"{a}-{b}": float(prof[region_of == k].sum() / overall[region_of == k].sum())
+                                                            for k, (a, b) in enumerate(REGIONS)}}
+                        rec["in_segment"][name.replace("_seg_bands", "")] = {"overall": overall.round(5).tolist(), "by_group": per}
                 cam_mel = cam[:, :80] / np.maximum(cam[:, :80].sum(1, keepdims=True), 1e-12)
                 drops = [info["occlusion"][f"mel_{a}-{b}"]["score_drop"] for a, b in MEL_BANDS]
                 band_ig = [mel[:, a:b].sum(1).mean() for a, b in MEL_BANDS]
                 rec["agreement"] = {"ig_vs_gradcam_spectrum": spearman(mel.mean(0), cam_mel.mean(0)),
                                     "ig_vs_occlusion_bands": spearman(band_ig, drops)}
                 out[f"{task}/{fe}/{m}"] = rec
+    return out
+
+
+SEG_GROUPS = {"vowel": None, "stop": None, "fricative": None, "nasal": None, "liquid": None, "glide": None,
+              "sibilant": ["S", "Z", "SH", "ZH"], "non-sibilant fricative": ["F", "V", "TH", "DH", "HH"]}
+
+
+def segment_spectra(att):
+    """Phoneme only, from the stored example maps (3 per phone): the share of |IG| per mel bin inside
+    the target segment (+-2 frames), per articulatory group, against the segment's own input (mean
+    normalised log-mel, i.e. its spectrum relative to average training speech)."""
+    hz = np.array(mel_centres_hz())
+    region_of = np.digitize(hz, [r[1] for r in REGIONS[:-1]])
+    out = {}
+    for fe in ("fbank", "patch"):
+        for m in MODELS:
+            z, info = load(att, "phoneme", fe, m)
+            if z is None:
+                continue
+            classes = info["classes"]
+            prof, inp, grp = [], [], []
+            for i in z["example_index"]:
+                s, e = z["segs"][i]
+                ig = np.abs(z[f"ex{i}_ig"].astype(np.float32)[max(0, s - 2): e + 2, :80]).sum(0)
+                prof.append(ig / max(ig.sum(), 1e-12))
+                inp.append(z[f"ex{i}_feats"].astype(np.float32)[s:e, :80].mean(0))
+                grp.append(classes[int(z["labels"][i])])
+            prof, inp, grp = np.array(prof), np.array(inp), np.array(grp)
+            rec = {}
+            for g, members in SEG_GROUPS.items():
+                sel = np.isin(grp, members) if members else np.array([MANNER[c] == g for c in grp])
+                if not sel.any():
+                    continue
+                pg, ig_in = prof[sel].mean(0), inp[sel].mean(0)
+                rec[g] = {"n": int(sel.sum()), "spectrum": pg.round(5).tolist(), "input": ig_in.round(3).tolist(),
+                          "regions": {f"{a_}-{b_}": float(pg[region_of == k].sum()) for k, (a_, b_) in enumerate(REGIONS)},
+                          "corr_with_input": float(np.corrcoef(pg, ig_in)[0, 1])}
+            out[f"{fe}/{m}"] = rec
+    return out
+
+
+def energy_split(att, quarter=0.25):
+    """From the stored example maps: the share of |IG| on low-energy frames (frame energy, the mean
+    normalised log-mel, in the bottom quarter of the item's own range: pauses and silence; relative,
+    because CREMA-D and LibriSpeech differ in background level) against the share of such frames. A
+    ratio above 1 means the model draws on non-speech more than its duration implies."""
+    out = {}
+    for task in TASKS:
+        for fe in ("fbank", "patch"):
+            for m in MODELS:
+                z, _ = load(att, task, fe, m)
+                if z is None:
+                    continue
+                mass, frames = [], []
+                for i in z["example_index"]:
+                    x = z[f"ex{i}_feats"].astype(np.float32)[:, :80]
+                    a_ = np.abs(z[f"ex{i}_ig"].astype(np.float32)).sum(1)
+                    en = x.mean(1)
+                    low = en < en.min() + quarter * (en.max() - en.min())
+                    mass.append(a_[low].sum() / max(a_.sum(), 1e-12))
+                    frames.append(low.mean())
+                mass, frames = float(np.mean(mass)), float(np.mean(frames))
+                out[f"{task}/{fe}/{m}"] = {"n": int(len(z["example_index"])), "ig_share_low_energy": round(mass, 4),
+                                           "frame_share_low_energy": round(frames, 4),
+                                           "ratio": round(mass / frames, 3) if frames else None}
     return out
 
 
@@ -134,13 +215,63 @@ def figures(res, out):
                         continue
                     mat = np.array([r["by_group"][g]["spectrum"] for g in groups])
                     mat = mat / mat.max(1, keepdims=True)
-                    ax.pcolormesh(hz, np.arange(len(groups) + 1), mat, cmap="viridis", shading="flat")
+                    ax.pcolormesh(hz, np.arange(len(groups)), mat, cmap="viridis", shading="nearest")
                     ax.set_xscale("log")
-                    ax.set_yticks(np.arange(len(groups)) + 0.5, groups)
+                    ax.set_yticks(np.arange(len(groups)), groups)
                     ax.set_title(f"{task} {LABEL[m]} ({fe}): |IG| per mel bin, row max = 1", fontsize=8)
                     ax.set_xlabel("Hz")
             fig.savefig(out / f"{task}_spectrum_by_class.png", dpi=130)
             plt.close(fig)
+        if task == "phoneme" and "phoneme_segment_spectra" in res:
+            seg = res["phoneme_segment_spectra"]
+            groups_ = list(SEG_GROUPS)
+            fig, axes = plt.subplots(2, 4, figsize=(18, 7), sharex=True, constrained_layout=True)
+            for ax, g in zip(axes.flat, groups_):
+                for m in MODELS:
+                    r = seg.get(f"fbank/{m}", {}).get(g)
+                    if r:
+                        ax.plot(hz, r["spectrum"], color=COLOURS[m], lw=1.2, label=LABEL[m])
+                r = seg.get("fbank/full", {}).get(g)
+                if r:
+                    ax2 = ax.twinx()
+                    ax2.plot(hz, r["input"], color="#555", lw=1.0, ls=":", label="input (z-scored log-mel)")
+                    ax2.set_yticks([])
+                    ax.set_title(f"{g} (n = {r['n']})", fontsize=9)
+                ax.set_xscale("log")
+            axes[0, 0].legend(fontsize=7)
+            axes[0, 0].set_ylabel("share of |IG| inside the segment")
+            axes[1, 0].set_ylabel("share of |IG| inside the segment")
+            for ax in axes[1]:
+                ax.set_xlabel("Hz")
+            fig.suptitle("phoneme (fbank): where in frequency each model's attribution falls inside the target phone; "
+                         "dotted: the segment's own spectrum relative to average speech", fontsize=9)
+            fig.savefig(out / "phoneme_segment_spectra_fbank.png", dpi=130)
+            plt.close(fig)
+        r_full = res.get(f"{task}/fbank/full", {})
+        if "in_segment" in r_full:
+            groups = list(r_full["in_segment"]["ig"]["by_group"])
+            models = ("head", "lora_r8", "lora_r256", "full")
+            for fe in ("fbank", "patch"):
+                fig, axes = plt.subplots(3, 4, figsize=(17, 9.5), constrained_layout=True, sharex=True, sharey=True)
+                for row, (kind, what) in enumerate((("ig", "|IG|"), ("grad", "|gradient| (sensitivity)"),
+                                                    ("x", "|input| (normalised log-mel)"))):
+                    for col, m in enumerate(models):
+                        r = res.get(f"{task}/{fe}/{m}")
+                        ax = axes[row, col]
+                        if not r or "in_segment" not in r:
+                            continue
+                        d = r["in_segment"][kind]
+                        mat = np.log2(np.array([d["by_group"][g]["spectrum"] for g in groups]) / np.array(d["overall"])[None, :])
+                        im = ax.pcolormesh(hz, np.arange(len(groups) + 1), mat, cmap="RdBu_r", vmin=-1, vmax=1, shading="flat")
+                        ax.set_xscale("log")
+                        ax.set_yticks(np.arange(len(groups)) + 0.5, groups)
+                        ax.set_title(f"{what}, {LABEL[m]}", fontsize=8)
+                        if row == 2:
+                            ax.set_xlabel("mel bin centre (Hz)")
+                fig.colorbar(im, ax=axes, shrink=0.6, label="log2(class profile / all-class mean)")
+                fig.suptitle(f"Phoneme ({fe}): inside the target phone, which frequencies each manner class draws on")
+                fig.savefig(out / f"phoneme_inseg_spectrum_{fe}.png", dpi=130)
+                plt.close(fig)
         # occlusion: accuracy after removing each band
         fig, axes = plt.subplots(1, 2, figsize=(13, 3.8), sharey=True, constrained_layout=True)
         for ax, fe in zip(axes, ("fbank", "patch")):
@@ -166,11 +297,15 @@ def main():
     p.add_argument("--out", default=str(ROOT / "reports" / "phase2"))
     args = p.parse_args()
     res = summarise(args.att)
+    res["phoneme_segment_spectra"] = segment_spectra(args.att)
+    res["low_energy"] = energy_split(args.att)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "attribution.json").write_text(json.dumps(res, indent=1))
     figures(res, out / "figures")
     for k, r in res.items():
+        if k in ("phoneme_segment_spectra", "low_energy"):
+            continue
         line = f"{k:28s} acc {r['accuracy_on_items']:.3f} regions " + " ".join(f"{v:.2f}" for v in r["regions"].values())
         tk = "inside" if "inside" in r["temporal"] else "final_300ms"
         line += f" | {tk} share {r['temporal'][tk]['share']:.3f} density {r['temporal'][tk]['density']:.2f}"

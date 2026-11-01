@@ -74,7 +74,7 @@ def phone_labels(task, utt, frame0, n):
             for r in rows if frame0 <= t["start"][r] < frame0 + n]
 
 
-def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=None):
+def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=None, zoom=0.4):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -111,7 +111,7 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
         y, pred = int(z0["labels"][i]), {m: int(data[m]["preds"][i]) for m in data}
         title = (f"{task} ({frontend}) item {i}: {row.utt_id}, true {classes[y]}; predicted "
                  + ", ".join(f"{LABEL[m]} {classes[pred[m]]}" for m in data))
-        fig.suptitle(title, fontsize=9)
+        fig.suptitle(title, fontsize=9, y=0.998)
         # 1. waveform + IG over time
         ax = axes[0]
         ax.plot(t_audio, x / (np.abs(x).max() or 1), color="#555", lw=0.4)
@@ -122,6 +122,11 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
             ig = data[m][f"ex{i}_ig"].astype(np.float32)
             prof = np.abs(ig).sum(1)
             ax2.plot(t_frame, prof / (prof.max() or 1), color=COLOURS[m], lw=1.1, label=LABEL[m])
+        if pitch:  # the reference model's attribution on the two pitch channels, same scale as its total
+            ig = data[ref][f"ex{i}_ig"].astype(np.float32)
+            tot = np.abs(ig).sum(1)
+            ax2.plot(t_frame, np.abs(ig[:, 80:]).sum(1) / (tot.max() or 1), color="#1b9e77", lw=1.1, ls="--",
+                     label=f"{LABEL[ref]}: pitch channels")
         ax2.set_ylim(0, 1.6)
         ax2.set_yticks([])
         ax2.legend(loc="upper right", fontsize=7, ncol=len(data))
@@ -143,12 +148,14 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
             ax.pcolormesh(t, f, s, cmap="Greys", shading="auto", vmin=s.max() - 70, vmax=s.max())
             if levels[1] > levels[0] > 0:
                 ax.contour(t_frame, hz, pos.T, levels=levels, colors=["#e9a23b", "#d0342c"], linewidths=[0.7, 1.1])
-            ax.set_ylim(0, 8000)
+            top = 2000 if (pitch and win == 40) else 8000  # pitch tasks: narrowband shows the harmonics
+            ax.set_ylim(0, top)
             ax.set_ylabel(f"{name}\nHz")
         if pitch:
             f0 = store.span(utt, start, start + n)[1][:, 0].astype(float)
             f0[f0 <= 0] = np.nan
-            axes[2].plot(t_frame, f0, color="#1b9e77", lw=1.2)
+            axes[2].plot(t_frame, f0, color="#1b9e77", lw=2.0, label="F0 (Praat)")
+            axes[2].legend(loc="upper left", fontsize=7)
         axes[1].set_title(f"contours: top 15% / 5% of {LABEL[ref]} positive IG", fontsize=8, loc="right")
         # 4. signed IG per model on the log-mel grid
         for ax, m in zip(axes[3:3 + len(data)], data):
@@ -167,9 +174,16 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
         ax.set_yscale("symlog", linthresh=1000)
         ax.set_ylim(20, 8000)
         ax.set_ylabel(f"Grad-CAM\n{LABEL[ref]}", fontsize=8)
+        if cam.max() <= 0:
+            ax.text(0.5, 0.5, "no positive Grad-CAM evidence from the mel front end", transform=ax.transAxes,
+                    ha="center", va="center", color="white", fontsize=8)
         ax.set_xlabel("time (s)")
-        fig.tight_layout()
-        fig.savefig(out / f"{task}_{frontend}_item{i:04d}_{classes[y]}.png", dpi=110)
+        fig.tight_layout(rect=(0, 0, 1, 0.985))
+        name = f"{task}_{frontend}_item{i:04d}_{classes[y]}"
+        fig.savefig(out / f"{name}.png", dpi=110)
+        if segs[0] >= 0 and zoom:  # the same figure around the target phone
+            axes[0].set_xlim(max(0, s0 - zoom), min(t_audio[-1], e0 + zoom))
+            fig.savefig(out / f"{name}_zoom.png", dpi=110)
         plt.close(fig)
         print(f"wrote {task} {frontend} item {i} ({n_done + 1})", flush=True)
 

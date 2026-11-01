@@ -28,6 +28,18 @@ every emotion.
 Phase 1 (seed 0): every run's test macro-F1, parameters per model, published reference points
 and findings are in [PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md).
 
+Phase 2 (interpretability): what each model uses from the input (Integrated Gradients, Grad-CAM,
+occlusion), confusion-matrix analysis and F1 against rank are in
+[PHASE-2_FINDINGS.md](PHASE-2_FINDINGS.md) (code `analysis/`, summaries and figures `reports/phase2/`):
+
+```
+python -m analysis.attribution phoneme --frontend fbank --verify   # GPU; per model: IG, Grad-CAM, occlusion
+python -m analysis.summary          # profiles over items -> reports/phase2/attribution.json + figures
+python -m analysis.figures examples phoneme --classes S,T,IY --per-class 1   # waveform + spectrograms + maps
+python -m analysis.confusion        # phonetic structure of errors -> reports/phase2/confusion.json
+python -m analysis.rank_plot        # test macro-F1 vs log2(rank) per task
+```
+
 ## Layout
 
 ```
