@@ -23,89 +23,114 @@ own mean). Shared text is not a leak here: LibriSpeech test-clean has 4 sentence
 in train-clean-100, read by other speakers; CREMA-D actors all read the same 12 sentences, each in
 every emotion.
 
-## Results (seed 0, test macro-F1)
+## Results (seed 0)
 
-| Task | Front end | Head only | LoRA r8 | r16 | r32 | r64 | r128 | r256 | Full rank (base / mrec / vicreg / vicreg_mrec) | Published best on the same corpus | Model (params) | Ref. |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| phoneme | fbank | .573 | .803 | .830 | .849 | .860 | .864 | .872 | .943 / .944 / .945 / .945 | PER 2.6% (SUPERB PR); WavLM Large 3.06% | SPEAR-s Large (327M); WavLM Large (317M) | [1], [2] |
-| phoneme | patch | .609 | .803 | .829 | .844 | .854 | .860 | .867 | .938 / .939 / .942 / .942 | | | |
-| intonation | fbank | .554 | .922 | .921 | .923 | .924 | .927 | .925 | .911 / .919 / .914 / .907 | none: the labels are this project's F0 rule | - | - |
-| intonation | patch | .572 | .912 | .915 | .917 | .916 | .922 | .916 | .892 / .895 / .880 / .892 | | | |
-| emotion | fbank | .528 | .591 | .575 | .598 | .598 | .593 | .601 | .614 / .639 / .625 / .649 | macro-F1 .676 (speaker-independent); .766 (speaker-dependent) | XLS-R 1B (965M); Whisper large-v3 encoder (~635M) | [3], [4] |
-| emotion | patch | .499 | .589 | .587 | .581 | .585 | .591 | .584 | .643 / .590 / .629 / .617 | | | |
-| speaker_id | fbank | .528 | .743 | .753 | .760 | .764 | .775 | .781 | .782 / .785 / .790 / .802 | 99.04% accuracy, 2,484 speakers; 97.4%, 251 speakers | SincNet (~27M*); CPC linear probe | [5], [6] |
-| speaker_id | patch | .723 | .746 | .762 | .760 | .770 | .775 | .779 | .782 / .784 / .784 / .782 | | | |
+### Test macro-F1 of every run
 
-LoRA cells are the mean of the four conditions (base, mrec = SSL masked reconstruction,
-vicreg, vicreg_mrec); every value is in the table below. Head only = frozen W0, base condition.
-Trainable encoder parameters: head 0; LoRA r8 0.26M, r16 0.52M, r32 1.05M, r64 2.1M, r128 4.2M,
-r256 8.4M (attention projections, 4 blocks); full rank 102.3M (fbank) / 101.5M (patch). Every
-system also trains the MLP decoder. Run times on one GPU: full-rank phoneme 47-89 min,
-speaker ID 23-40, intonation 17-30, emotion 11-19; head only 5-19 min.
+Conditions: b = base, m = SSL masked reconstruction (`--ssl masked_recon`), v = VICReg
+(`--anticollapse vicreg`), vm = both. Head-only runs exist for b only.
 
-The published numbers are reference points, not like-for-like comparisons. Every one of them uses an
-encoder pre-trained on thousands of hours of speech (WavLM Large: 94k h), while W0 here is random
-and sees only the task's training split. Each also differs from these tasks in metric or split:
-
-- **Phoneme.** SUPERB PR [7] freezes the pre-trained encoder, trains a linear CTC head on
-  train-clean-100 and scores phone error rate (PER) on test-clean; the task here classifies
-  force-aligned segments (39 phones, macro-F1) on the same splits. The closest classification protocol,
-  CPC's 41-phone frame accuracy within train-clean-100 [6], gives 64.6% for a linear probe on CPC and
-  74.6% for a supervised encoder.
-- **Intonation.** No public benchmark uses fall / level / rise labels from the phrase-final F0. The
-  nearest prosody benchmarks test other things: ProsAudit [8] tests prosodic boundaries, and
-  SUPERB-prosody [9] tests sarcasm and persuasiveness.
-- **Emotion.** EMO-SUPERB [3] splits CREMA-D into 5 speaker-disjoint folds, as here, but scores the
-  voice-only crowd labels (perceived emotion); the task here scores the intended emotion. EmoBox [4]
-  uses the intended labels, but its CREMA-D split puts all 91 actors in both train and test
-  (`data/cremad/fold_1` in its repository, checked 2026-11-02).
-- **Speaker ID.** SincNet [5] uses all 2,484 LibriSpeech speakers, 12-15 s of training speech per
-  speaker and 2-6 s test sentences, drawn at random (sentence error 0.96%). CPC [6] uses the 251
-  train-clean-100 speakers and frame-level labels. Neither keeps test sessions out of training; the
-  test chapter here is unseen (209 speakers).
-  \*Not reported: ~27M counted from the published layer sizes for 2,484 classes.
-
-<details><summary>Every LoRA and full-rank value (test macro-F1)</summary>
-
-| Task | Front end | Condition | r8 | r16 | r32 | r64 | r128 | r256 | Full |
-|---|---|---|---|---|---|---|---|---|---|
-| phoneme | fbank | base | .803 | .827 | .848 | .858 | .863 | .869 | .943 |
-| phoneme | fbank | mrec | .806 | .832 | .849 | .859 | .864 | .870 | .944 |
-| phoneme | fbank | vicreg | .803 | .830 | .850 | .861 | .866 | .874 | .945 |
-| phoneme | fbank | vicreg_mrec | .801 | .833 | .849 | .861 | .865 | .874 | .945 |
-| phoneme | patch | base | .801 | .829 | .842 | .853 | .857 | .864 | .938 |
-| phoneme | patch | mrec | .801 | .825 | .839 | .851 | .857 | .865 | .939 |
-| phoneme | patch | vicreg | .809 | .833 | .848 | .856 | .863 | .870 | .942 |
-| phoneme | patch | vicreg_mrec | .803 | .829 | .847 | .857 | .862 | .868 | .942 |
-| intonation | fbank | base | .925 | .923 | .922 | .923 | .930 | .923 | .911 |
-| intonation | fbank | mrec | .920 | .925 | .923 | .917 | .923 | .925 | .919 |
-| intonation | fbank | vicreg | .920 | .918 | .929 | .923 | .925 | .924 | .914 |
-| intonation | fbank | vicreg_mrec | .924 | .919 | .918 | .931 | .931 | .928 | .907 |
-| intonation | patch | base | .909 | .919 | .919 | .912 | .913 | .916 | .892 |
-| intonation | patch | mrec | .912 | .908 | .912 | .909 | .916 | .908 | .895 |
-| intonation | patch | vicreg | .912 | .918 | .918 | .919 | .932 | .919 | .880 |
-| intonation | patch | vicreg_mrec | .916 | .916 | .920 | .923 | .928 | .921 | .892 |
-| emotion | fbank | base | .597 | .616 | .605 | .582 | .603 | .606 | .614 |
-| emotion | fbank | mrec | .621 | .607 | .601 | .602 | .589 | .594 | .639 |
-| emotion | fbank | vicreg | .570 | .542 | .593 | .602 | .580 | .605 | .625 |
-| emotion | fbank | vicreg_mrec | .576 | .534 | .594 | .608 | .600 | .599 | .649 |
-| emotion | patch | base | .621 | .576 | .590 | .577 | .606 | .579 | .643 |
-| emotion | patch | mrec | .569 | .609 | .593 | .582 | .597 | .573 | .590 |
-| emotion | patch | vicreg | .598 | .570 | .578 | .588 | .582 | .591 | .629 |
-| emotion | patch | vicreg_mrec | .569 | .592 | .564 | .593 | .580 | .592 | .617 |
-| speaker_id | fbank | base | .744 | .752 | .762 | .765 | .779 | .788 | .782 |
-| speaker_id | fbank | mrec | .741 | .756 | .763 | .771 | .775 | .774 | .785 |
-| speaker_id | fbank | vicreg | .743 | .751 | .760 | .756 | .773 | .786 | .790 |
-| speaker_id | fbank | vicreg_mrec | .742 | .754 | .754 | .765 | .772 | .777 | .802 |
-| speaker_id | patch | base | .750 | .763 | .764 | .771 | .781 | .780 | .782 |
-| speaker_id | patch | mrec | .760 | .770 | .767 | .771 | .784 | .778 | .784 |
-| speaker_id | patch | vicreg | .732 | .756 | .759 | .758 | .769 | .776 | .784 |
-| speaker_id | patch | vicreg_mrec | .742 | .758 | .749 | .780 | .766 | .782 | .782 |
-
-</details>
+| Task | Front end | Condition | Head only | LoRA r8 | r16 | r32 | r64 | r128 | r256 | Full rank |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Phoneme | fbank | b | .573 | .803 | .827 | .848 | .858 | .863 | .869 | .943 |
+| Phoneme | fbank | m | – | .806 | .832 | .849 | .859 | .864 | .870 | .944 |
+| Phoneme | fbank | v | – | .803 | .830 | .850 | .861 | .866 | .874 | .945 |
+| Phoneme | fbank | vm | – | .801 | .833 | .849 | .861 | .865 | .874 | .945 |
+| Phoneme | patch | b | .609 | .801 | .829 | .842 | .853 | .857 | .864 | .938 |
+| Phoneme | patch | m | – | .801 | .825 | .839 | .851 | .857 | .865 | .939 |
+| Phoneme | patch | v | – | .809 | .833 | .848 | .856 | .863 | .870 | .942 |
+| Phoneme | patch | vm | – | .803 | .829 | .847 | .857 | .862 | .868 | .942 |
+| Intonation | fbank | b | .554 | .925 | .923 | .922 | .923 | .930 | .923 | .911 |
+| Intonation | fbank | m | – | .920 | .925 | .923 | .917 | .923 | .925 | .919 |
+| Intonation | fbank | v | – | .920 | .918 | .929 | .923 | .925 | .924 | .914 |
+| Intonation | fbank | vm | – | .924 | .919 | .918 | .931 | .931 | .928 | .907 |
+| Intonation | patch | b | .572 | .909 | .919 | .919 | .912 | .913 | .916 | .892 |
+| Intonation | patch | m | – | .912 | .908 | .912 | .909 | .916 | .908 | .895 |
+| Intonation | patch | v | – | .912 | .918 | .918 | .919 | .932 | .919 | .880 |
+| Intonation | patch | vm | – | .916 | .916 | .920 | .923 | .928 | .921 | .892 |
+| Emotion | fbank | b | .528 | .597 | .616 | .605 | .582 | .603 | .606 | .614 |
+| Emotion | fbank | m | – | .621 | .607 | .601 | .602 | .589 | .594 | .639 |
+| Emotion | fbank | v | – | .570 | .542 | .593 | .602 | .580 | .605 | .625 |
+| Emotion | fbank | vm | – | .576 | .534 | .594 | .608 | .600 | .599 | .649 |
+| Emotion | patch | b | .499 | .621 | .576 | .590 | .577 | .606 | .579 | .643 |
+| Emotion | patch | m | – | .569 | .609 | .593 | .582 | .597 | .573 | .590 |
+| Emotion | patch | v | – | .598 | .570 | .578 | .588 | .582 | .591 | .629 |
+| Emotion | patch | vm | – | .569 | .592 | .564 | .593 | .580 | .592 | .617 |
+| Speaker ID | fbank | b | .528 | .744 | .752 | .762 | .765 | .779 | .788 | .782 |
+| Speaker ID | fbank | m | – | .741 | .756 | .763 | .771 | .775 | .774 | .785 |
+| Speaker ID | fbank | v | – | .743 | .751 | .760 | .756 | .773 | .786 | .790 |
+| Speaker ID | fbank | vm | – | .742 | .754 | .754 | .765 | .772 | .777 | .802 |
+| Speaker ID | patch | b | .723 | .750 | .763 | .764 | .771 | .781 | .780 | .782 |
+| Speaker ID | patch | m | – | .760 | .770 | .767 | .771 | .784 | .778 | .784 |
+| Speaker ID | patch | v | – | .732 | .756 | .759 | .758 | .769 | .776 | .784 |
+| Speaker ID | patch | vm | – | .742 | .758 | .749 | .780 | .766 | .782 | .782 |
 
 The fbank speaker-ID head-only run peaked on dev at step 1500 (.51) and fell to .38 by step 10000
 (the decoder overfits); its test score is from the step-1500 checkpoint.
+
+### Parameters per model
+
+| Model | Trainable encoder params, fbank | Trainable encoder params, patch | Encoder params at test, fbank | Encoder params at test, patch |
+|---|---|---|---|---|
+| Head only | 0 | 0 | 102.29M | 101.50M |
+| LoRA r8 | 0.26M | 0.26M | 102.56M | 101.76M |
+| LoRA r16 | 0.52M | 0.52M | 102.82M | 102.02M |
+| LoRA r32 | 1.05M | 1.05M | 103.34M | 102.54M |
+| LoRA r64 | 2.10M | 2.10M | 104.39M | 103.59M |
+| LoRA r128 | 4.19M | 4.19M | 106.49M | 105.69M |
+| LoRA r256 | 8.39M | 8.39M | 110.68M | 109.88M |
+| Full rank | 102.29M | 101.50M | 102.29M | 101.50M |
+
+From each run's `config.json` (`encoder_base_params`, `encoder_trainable_params`). LoRA sits on
+the attention projections of the 4 blocks (32,768 x r) and is identical for both front ends; the
+front ends differ by 0.80M (fbank 5.57M, patch 4.78M). "At test" counts the adapters unmerged;
+merged into W0 they add nothing. On top of every model, for both front ends:
+- the task decoder, trained in every model: phoneme 0.338M, intonation 0.591M, emotion 0.592M,
+  speaker ID 0.644M;
+- the pitch branch (intonation, emotion): 15,360 parameters inside the encoder, frozen except under
+  full rank;
+- the SSL reconstruction head (m, vm): 0.345M, used in training only. VICReg adds no parameters.
+
+### Published reference points
+
+Each row is one published system and one number. "Ours" restates our result in that system's
+metric. Within each family (head only, LoRA over all ranks and conditions, full rank), the run shown
+is the one with the best dev macro-F1, not the best test score. Values are fbank; patch.
+
+| Task | Published system | Encoder params | Pre-training | Split as ours? | Labels as ours? | Metric | Published | Ours: head only | Ours: best LoRA | Ours: full rank |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Phoneme | WavLM Large, SUPERB PR [2], [7] | 317M, frozen + linear CTC head | 94k h | yes: train-clean-100 / dev-clean / test-clean | no: phone sequence, no boundaries | PER; ours: segment error (1 - accuracy) on aligned segments | 3.06% | 40.2%; 36.6% | 13.2%; 13.6% | 6.1%; 6.3% |
+| Phoneme | SPEAR-s Large, SUPERB PR [1] | 327M, frozen + linear CTC head | yes, see [1] | yes | no: phone sequence | as above | 2.6% | 40.2%; 36.6% | 13.2%; 13.6% | 6.1%; 6.3% |
+| Intonation | none: no published system uses phrase-final fall / level / rise labels | | | | | | | | | |
+| Emotion | XLS-R 1B, EMO-SUPERB [3] | 965M, frozen | 436k h | actor-disjoint, 5 folds (ours: 1 split) | no: perceived (voice-only votes) | macro-F1 | .676 | .528; .499 | .621; .606 | .625; .643 |
+| Emotion | DeCoAR 2.0, EMO-SUPERB [3] | 90M, frozen | 960 h | as above | no | macro-F1 | .646 | .528; .499 | .621; .606 | .625; .643 |
+| Emotion | Whisper large-v3 encoder, EmoBox [4] | ~635M, frozen | ~5M h | no: all 91 actors in train and test | yes: intended | macro-F1 | .766 | .528; .499 | .621; .606 | .625; .643 |
+| Emotion | HuBERT Base, EmoBox [4] | ~95M, frozen | 960 h | no | yes | macro-F1 | .710 | .528; .499 | .621; .606 | .625; .643 |
+| Speaker ID | SincNet [5] | ~27M\*, all trained | none | no: 2,484 speakers, 12-15 s each, random sentences | yes | utterance accuracy | 99.04% | 56.4%; 76.5% | 82.7%; 82.2% | 84.1%; 82.4% |
+
+The dev-selected runs: phoneme LoRA r256 vm (fbank) / r256 v (patch), full vm / vm; emotion LoRA
+r8 m / r128 b, full v / b; speaker ID LoRA r256 b / r128 m, full vm / v. Our splits: phoneme as
+SUPERB; emotion 71 / 10 / 10 actors, one split; speaker ID 209 speakers, about 16 min of training
+speech each, tested on a chapter (recording session) not seen in training.
+\*Not reported: about 27M counted from the published layer sizes for 2,484 classes.
+
+What still differs after matching the metric:
+- **Pre-training.** Every published encoder except SincNet was pre-trained on a large speech corpus
+  (960 h for the Base-size models, up to ~5M h for Whisper); W0 is random and only ever sees the task's training split. This is the variable the
+  project studies, so it stays.
+- **Phoneme.** PER also counts insertions and deletions, because the CTC model must find the phones
+  itself. Our segment error counts substitutions on given boundaries.
+- **Emotion.** EMO-SUPERB scores perceived labels; EmoBox shares actors between train and test.
+  Our split is actor-disjoint and scores intended labels.
+- **Speaker ID.** SincNet has 12x more speakers but about 70x less training speech per speaker, and
+  its training and test sentences are drawn at random from each speaker's material, with no
+  recording session held out.
+
+Left out because they share fewer conditions with ours:
+- CPC's frame-level linear probes on a random split of train-clean-100 [6]: phones 64.6%, speakers
+  97.4%;
+- SUPERB speaker ID, which uses VoxCeleb1, another corpus;
+- frame-level probes on dev-clean alone.
 
 References:
 1. X. Yang, Y. Yang, Z. Jin, Z. Cui, W. Wu, B. Li, C. Zhang, P. Woodland. SPEAR: A Unified SSL
@@ -114,17 +139,14 @@ References:
    IEEE JSTSP 16(6), 2022. arXiv:2110.13900.
 3. H. Wu et al. EMO-SUPERB: An In-depth Look at Speech Emotion Recognition. arXiv:2402.13018, 2024.
 4. Z. Ma, M. Chen, H. Zhang, Z. Zheng et al. EmoBox: Multilingual Multi-corpus Speech Emotion
-   Recognition Toolkit and Benchmark. Interspeech 2024. arXiv:2406.07162.
+   Recognition Toolkit and Benchmark. Interspeech 2024. arXiv:2406.07162. CREMA-D split:
+   `data/cremad/fold_1` in its repository (checked 2026-11-02).
 5. M. Ravanelli, Y. Bengio. Speaker Recognition from Raw Waveform with SincNet. IEEE SLT 2018.
    arXiv:1808.00158.
 6. A. van den Oord, Y. Li, O. Vinyals. Representation Learning with Contrastive Predictive Coding.
    arXiv:1807.03748, 2018.
 7. S. Yang et al. SUPERB: Speech processing Universal PERformance Benchmark. Interspeech 2021.
    arXiv:2105.01051.
-8. M. de Seyssel et al. ProsAudit, a prosodic benchmark for self-supervised speech models.
-   Interspeech 2023. arXiv:2302.12057.
-9. G.-T. Lin et al. On the Utility of Self-supervised Models for Prosody-related Tasks. IEEE SLT 2022.
-   arXiv:2210.07185.
 
 ## Layout
 
