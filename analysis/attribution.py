@@ -49,6 +49,7 @@ MEL_BANDS = [(i, i + 10) for i in range(0, 80, 10)]  # 8 occlusion bands of 10 m
 CONTEXT_BINS = [(0, 0), (1, 5), (6, 15), (16, 30), (31, 10 ** 6)]  # phoneme: frames from the segment (0 = inside)
 FINAL = 30  # intonation label window: the phrase's final 300 ms (precompute/labels.py)
 N_EXAMPLES = 3  # full maps kept per class
+MAX_EXAMPLES = {"speaker_id": 12}  # and at most this many in total
 
 
 def mel_centres_hz(n=80, low=20.0, high=8000.0):
@@ -235,20 +236,35 @@ def upsample_cam(cam, t_in, patch, front):
     return np.divide(out, cover, out=np.zeros_like(out), where=cover > 0)
 
 
-def integrated_gradients(model, items, targets, device, max_frames, steps):
+def quadrature(steps, rule):
+    """Nodes and weights on [0, 1]. "midpoint"; "gl" (Gauss-Legendre); "power<p>": the midpoint rule in
+    t with alpha = t^p, i.e. nodes ((j + 0.5) / m)^p, weights p t^(p-1) / m, which crowds the nodes
+    near the baseline. Near alpha = 0 the frozen random W0 (zero biases) feeds LayerNorm an almost
+    zero vector, so its output switches from 0 to unit scale within alpha ~ 1e-3: a uniform grid
+    steps over that switch and the attributions stop summing to f(x) - f(0)."""
+    if rule == "gl":
+        x, w = np.polynomial.legendre.leggauss(steps)
+        return (x + 1) / 2, w / 2
+    t = (np.arange(steps) + 0.5) / steps
+    if rule.startswith("power"):
+        p = float(rule[5:])
+        return t ** p, p * t ** (p - 1) / steps
+    return t, np.full(steps, 1.0 / steps)
+
+
+def integrated_gradients(model, items, targets, device, max_frames, steps, rule="midpoint"):
     """IG with an all-zero baseline; returns maps (T, D) and the completeness gap per item."""
+    nodes, weights = quadrature(steps, rule)
     grads = [np.zeros_like(it[0]) for it in items]
     for pairs in batches(items, steps, max_frames):
-        alphas = torch.tensor([(c + 0.5) / steps for _, c in pairs])
-        batch = make_batch(items, pairs, device, transform=lambda x, i, c: x * ((c + 0.5) / steps))
+        batch = make_batch(items, pairs, device, transform=lambda x, i, c: x * float(nodes[c]))
         batch["feats"].requires_grad_(True)
         s = scores(model, batch)
         idx = torch.tensor([targets[i] for i, _ in pairs], device=device)
         s.gather(1, idx[:, None]).sum().backward()
         g = batch["feats"].grad.detach().cpu().numpy()
-        for k, (i, _) in enumerate(pairs):
-            grads[i] += g[k, : len(items[i][0])] / steps
-        del alphas
+        for k, (i, c) in enumerate(pairs):
+            grads[i] += g[k, : len(items[i][0])] * weights[c]
     maps = [it[0] * g for it, g in zip(items, grads)]
     f_x = forward_scores(model, items, device, max_frames)
     f_0 = forward_scores(model, items, device, max_frames, transform=lambda x, i, c: torch.zeros_like(x))
@@ -365,6 +381,7 @@ def analyse(task, frontend, model_name, args):
     keep = []
     for y in range(len(classes)):
         keep += [i for i in np.flatnonzero(labels == y)[:N_EXAMPLES]]
+    keep = sorted(keep)[:MAX_EXAMPLES.get(task)]  # speaker ID: 209 classes x 3 full maps would be ~230 MB
     out = Path(args.out) / task / encoder_dir("d1024_L4", frontend)
     out.mkdir(parents=True, exist_ok=True)
     examples = {f"ex{i}_{k}": v for i in keep for k, v in

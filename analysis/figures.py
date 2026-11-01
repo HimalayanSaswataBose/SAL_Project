@@ -27,7 +27,7 @@ import numpy as np
 
 from analysis.attribution import TASKS, mel_centres_hz
 from common.cli import encoder_dir
-from common.data import FeatureStore, load_table, task_meta
+from common.data import ROOT as DATA_ROOT, FeatureStore, load_table, task_meta
 
 ROOT = Path(__file__).resolve().parents[1]
 SR, HOP, WIN = 16000, 160, 400
@@ -43,8 +43,8 @@ def raw_audio(source, utt):
     import pyarrow.parquet as pq
     import soundfile as sf
     corpus, split = source.split("/")
-    raw = ROOT / "data" / "raw"
-    idx = pq.read_table(ROOT / "data" / "features" / source / "index.parquet").to_pandas()
+    raw = DATA_ROOT / "data" / "raw"
+    idx = pq.read_table(DATA_ROOT / "data" / "features" / source / "index.parquet").to_pandas()
     if corpus == "librispeech":
         with tarfile.open(raw / "librispeech_ipapack" / split / "recording.000000.tar", "r:") as tf:
             data = tf.extractfile(tf.getmember(f"{idx.cut_id[utt]}.flac")).read()
@@ -74,7 +74,7 @@ def phone_labels(task, utt, frame0, n):
             for r in rows if frame0 <= t["start"][r] < frame0 + n]
 
 
-def examples(task, frontend, att_dir, out, models, limit, only=None):
+def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -90,7 +90,13 @@ def examples(task, frontend, att_dir, out, models, limit, only=None):
     store = FeatureStore(source) if pitch else None
     out = Path(out) / "examples" / task / frontend
     out.mkdir(parents=True, exist_ok=True)
-    chosen = [i for i in z0["example_index"] if only is None or classes[int(z0["labels"][i])] in only][:limit]
+    chosen, seen = [], {}
+    for i in z0["example_index"]:
+        c = classes[int(z0["labels"][i])]
+        if (only is None or c in only) and (per_class is None or seen.get(c, 0) < per_class):
+            chosen.append(i)
+            seen[c] = seen.get(c, 0) + 1
+    chosen = chosen[:limit]
     for n_done, i in enumerate(chosen):
         utt, start = int(z0["item_utt"][i]), int(z0["item_start"][i])
         feats = z0[f"ex{i}_feats"].astype(np.float32)
@@ -178,9 +184,10 @@ def main():
     p.add_argument("--models", default=",".join(MODELS))
     p.add_argument("--limit", type=int, default=1000)
     p.add_argument("--classes", default=None, help="only examples of these true classes, e.g. S,SH,T,IY")
+    p.add_argument("--per-class", type=int, default=None, help="at most this many examples per class")
     args = p.parse_args()
     examples(args.task, args.frontend, args.att, args.out, args.models.split(","), args.limit,
-             set(args.classes.split(",")) if args.classes else None)
+             set(args.classes.split(",")) if args.classes else None, args.per_class)
 
 
 if __name__ == "__main__":
