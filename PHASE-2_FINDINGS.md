@@ -133,6 +133,24 @@ Three established methods:
 Every model was rebuilt from W0 and `best.pt` and rescored on its whole test split; all 40 match
 their saved test macro-F1 within 0.0024.
 
+**Reading the example figures.** Each example item has two figures with the same layout and one time
+axis: the waveform, a spectrogram (4 ms window, 0-8 kHz), then one row per model (head only, LoRA r8,
+r64, r256, full rank) on the same frequency axis as the spectrogram. Nothing is drawn on the waveform
+or the spectrogram; the target phone and its time span are in the title. The two figures differ only
+in the method shown in the model rows:
+
+- `*_ig.png`: **Integrated Gradients**, signed. Each cell is one 10 ms frame x one mel bin of the
+  model's input. Red means that cell raised the model's score for the class it predicted (relative to
+  the average-speech baseline); blue means it lowered it; white means it did not matter. The palette
+  is diverging (red-white-blue) because the quantity has a sign.
+- `*_gradcam.png`: **Grad-CAM**. It weights the front end's last time-frequency feature maps by their
+  average gradient for the predicted class and keeps the positive part, so it is never negative. The
+  palette is sequential (black = 0, bright = most). It is coarser than IG (40 ms x 19 frequency rows
+  for fbank, x 9 patches for patch) and cannot see the pitch channels.
+
+Each model row is scaled to its own maximum (IG: its 99.5th percentile of |IG|). Rows show where a
+model looks, not how strongly one model relies on the input compared with another.
+
 ### Phoneme
 
 **Where in time** (share of |IG| / density relative to an even spread; fbank; patch is similar):
@@ -175,14 +193,17 @@ the stored example maps (3 per phone), fbank. Mel bins per region are .20 / .14 
 
 ![phoneme segment spectra](analysis/results/phase2/figures/phoneme_segment_spectra_fbank.png)
 
-Example: /s/ in context and zoomed. The panels are the waveform with each model's importance over
-time, the wideband (4 ms) and narrowband (40 ms) spectrograms with contours around the top 15% / 5%
-of full rank's positive IG, then each model's signed IG on the mel grid and full rank's Grad-CAM.
+Example: /s/ (6.98-7.13 s), zoomed to the phone +-0.4 s. In both methods every model's evidence
+sits on the frication noise at 4-8 kHz. Grad-CAM shows it as one blob for the LoRA models; full
+rank's Grad-CAM also lights up the stop burst at 7.42 s, a later sound in the same utterance.
 
-![/s/](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom.png)
+![/s/, Integrated Gradients](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom_ig.png)
 
-More: `/t/` (burst and closure, `..._T_zoom.png`), `/iy/` (F2 high, `..._IY_zoom.png`), `/m/`
-(murmur, `..._M_zoom.png`).
+![/s/, Grad-CAM](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom_gradcam.png)
+
+More, each as `_ig` and `_gradcam`: `/t/` (burst and closure, `..._T_zoom_*.png`), `/iy/` (high F2,
+`..._IY_zoom_*.png`), `/m/` (murmur, `..._M_zoom_*.png`), and the whole utterance for /s/
+(`..._S_full_*.png`).
 
 ### Intonation
 
@@ -198,7 +219,7 @@ models read the pitch contour inside the window the labels were computed from. F
 log-mel input: removing it costs nothing, and its Grad-CAM at the mel front end is zero for a quarter
 of the fbank items.
 
-![rise](analysis/results/phase2/figures/examples/intonation_fbank_item0400_rise.png)
+![rise, Integrated Gradients](analysis/results/phase2/figures/examples/intonation_fbank_item0400_rise_ig.png)
 
 ### Emotion
 
@@ -214,7 +235,7 @@ because the evidence is spread across bands. In time, head only spreads over the
 silence included. LoRA puts more on the speech in the middle of the clip. Full rank puts 0.81 of
 its attribution on the middle 60% of the clip and 0.07 on the first and last tenths.
 
-![anger](analysis/results/phase2/figures/examples/emotion_fbank_item0000_ANG.png)
+![anger, Integrated Gradients](analysis/results/phase2/figures/examples/emotion_fbank_item0000_ANG_ig.png)
 
 ### Speaker ID
 
