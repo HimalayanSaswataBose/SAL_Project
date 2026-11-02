@@ -9,12 +9,39 @@ the same W0. English only.
 | `phoneme` | phone segment | 39 ARPAbet | 3,528,037 / 193,644 / 189,327 | LibriSpeech train-clean-100 / dev-clean / test-clean (speaker-disjoint) |
 | `place_manner` | phone segment | 7 manner, 9 place (consonants), 2 voicing | same segments | same |
 | `intonation` | pause-delimited phrase | fall / level / rise | 102,757 / 5,229 / 5,494 | same; train is 67% fall, 10% level, 23% rise |
-| `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 (+1,056 RAVDESS) | CREMA-D by actor, 5M+5F dev and test |
-| `speaker_id` | utterance | 209 speakers | 14,829 / 1,045 / 4,180 | 20 test utterances per speaker from a held-out chapter (other session) |
+| `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 | CREMA-D by actor, 5M+5F dev and test |
+| `speaker_id` | utterance | 209 speakers | 15,465 / 1,045 / 4,180 | one held-out chapter (other session) per speaker: 20 test + 5 dev utterances; train = the other chapters |
 
-`python -m precompute.audit` confirms: no speaker/actor overlap between splits, no speaker-ID test
-session in training, class mix shifts at most 1.3 points between train and test, and samplers
-put ~17-35 speakers in every batch (storage order would give ~1).
+Every system is compared within one dataset; there is no cross-corpus test. `python -m precompute.audit`
+confirms: no speaker/actor overlap between splits, no speaker-ID dev or test session in training,
+class mix shifts at most 1.3 points between train and test, and samplers put ~17-35 speakers in
+every batch (storage order would give ~1). Speaker-ID dev used to come from the training chapters;
+it reached macro-F1 1.0 by step ~1500 and could not pick checkpoints, so it now comes from the
+held-out chapter (2026-11-01). Feature normalisation uses training data only (log-mel mean/std of
+train-clean-100; pitch constants from intonation training phrases; log-F0 relative to each item's
+own mean). Shared text is not a leak here: LibriSpeech test-clean has 4 sentences that also occur
+in train-clean-100, read by other speakers; CREMA-D actors all read the same 12 sentences, each in
+every emotion.
+
+## Results
+
+Phase 1 (seed 0): every run's test macro-F1, parameters per model, published reference points
+and findings are in [PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md).
+
+Phase 2 (interpretability): what each model uses from the input (Integrated Gradients, Grad-CAM,
+occlusion), confusion-matrix analysis and F1 against rank are in
+[PHASE-2_FINDINGS.md](PHASE-2_FINDINGS.md) (code `analysis/`, summaries and figures `analysis/results/phase2/`):
+
+```
+python -m analysis.attribution phoneme --frontend fbank --verify   # GPU; per model: IG, Grad-CAM, occlusion
+python -m analysis.attribution phoneme --ig-baseline blur          # GPU; IG from a silence / blur baseline, every item
+python -m analysis.summary --baselines # compare the IG baselines -> analysis/results/phase2/attribution_baselines.json
+python -m analysis.pause_test          # GPU; speaker ID with pauses removed -> speaker_pause_test.json
+python -m analysis.summary          # profiles over items -> analysis/results/phase2/attribution.json + figures
+python -m analysis.figures examples phoneme --classes S,T,IY --per-class 1   # waveform, spectrogram; IG and Grad-CAM columns
+python -m analysis.confusion        # phonetic structure of errors -> analysis/results/phase2/confusion.json
+python -m analysis.rank_plot        # test macro-F1 vs log2(rank) per task
+```
 
 ## Layout
 
@@ -67,6 +94,17 @@ For one seed the four blocks of W0 are identical under either front end (`encode
 so a comparison isolates the front end. Patch runs live under `<encoder>_patch`
 (e.g. `runs/phoneme/d1024_L4_patch/`).
 
+Pitch (`--use-pitch`) appends two channels to the 80 mel bins: log-F0 relative to the item's
+voiced mean (interpolated through unvoiced frames) and a voicing flag. They are standardised with
+fixed constants (`common/data.py`), as the mel bins are. Both front ends read the 80 mel bins only,
+and the pitch channels go through a separate branch, `PitchEmbedding4`. This is a linear map of each
+7-frame window with stride 4 (the front ends' receptive field and frame rate), 15.4k parameters for
+d1024. The branch is drawn from its own stream of the seed (unit-gain init) and added to the front
+end's output. W0 of the front end and blocks is therefore the same with and without pitch, and
+pitch enters the same way under both front ends. It is a separate branch because
+`Conv2dSubsampling4`'s unpadded convs never reach input bins 79 and above: channels appended to its
+input would be dropped. Bin 79, the top mel bin, is unseen by the fbank front end for every task.
+
 Memory: `python -m encoder.memcheck` estimated ~0.29 MB of bf16 activations per input frame
 for d512_L16 (LoRA); shallower, wider encoders need less per frame (activations scale with
 depth x width), so 24k input frames per batch fit a 12 GB RTX 3080 Ti comfortably.
@@ -107,7 +145,7 @@ From `~/SAL_Project` (on the login node, or any compute node inside an allocatio
 
 ```
 python -m precompute.download       # ~7.9 GB, every file checked against its published checksum
-python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad ravdess librispeech:train-clean-100
+python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad librispeech:train-clean-100
 python -m precompute.labels         # task tables + splits
 python -m precompute.audit          # leakage / balance report -> data/reports/splits_audit.json
 ```
@@ -162,8 +200,34 @@ python -m tasks.sweep emotion --frontend patch   # the same sweep on the patch f
 ```
 
 Task names: `phoneme`, `place_manner:manner`, `place_manner:place`, `place_manner:voicing`,
-`intonation`, `emotion`, `speaker_id`. Every run keeps the task's own defaults (steps, eval
-cadence, batches, loss). Finished runs are skipped, so relaunching after a session timeout
+`intonation`, `intonation:pitch`, `emotion`, `emotion:pitch`, `speaker_id`. The `:pitch` variants
+add `--use-pitch`. Their runs are named `lora_r<r>_s<seed>_pitch...` in the task's run directory,
+and they are the intonation and emotion results. The fbank runs of plain `intonation` and `emotion`
+(log-mel only) came before pitch was added. They are kept for reference, but no further no-pitch runs
+are planned. Without pitch, intonation stays near chance (test macro-F1 0.27-0.35 for 3 classes).
+
+Phoneme uses learning rate 1e-3, the default for LoRA and head training, and trains smoothly. At
+1e-3, many emotion and intonation runs, mostly at r64 and above, broke down right after the 500-step
+warmup: their training loss rose back to chance level, and their best dev checkpoint came from step
+250-750. The final emotion, intonation and speaker ID sweeps (`emotion:pitch`, `intonation:pitch`,
+`speaker_id`) therefore run with `--lr 3e-4`, and their runs are named `..._lr3e-4`. Runs without the
+suffix used 1e-3: the no-pitch reference runs, and the first pitch runs (intonation:pitch fbank
+r64-r256, emotion:pitch r256 SSL runs on both front ends). `--lr` also takes a list
+(`--lr 1e-3,3e-4,1e-4`) to sweep learning rates.
+
+Baselines at the two ends of the rank axis: `--mode full` (every encoder weight trains, starting
+from the same W0; all four conditions; runs `full_s<seed>...`) and `--mode head` (frozen W0, only
+the decoder trains; base condition only; runs `head_s<seed>...`). Full runs use lr 3e-4 on every
+task, run one per GPU, and keep the LoRA runs' 24k-frame phoneme batches. Head runs use the
+task's LoRA learning rate (phoneme 1e-3, the others 3e-4).
+
+Every run keeps the task's own defaults (steps, eval
+cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
+speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
+checkpoint. Phoneme and place/manner keep patience 5; every phoneme run reached 20k steps anyway.
+The first emotion sweep (fbank, r64-r256) used patience 5: 9 of its 12 runs stopped by step 2000 of
+5000, with their best dev F1 at step 250-750, so it was rerun. The patience-5 runs are in
+`runs/old_pilots/emotion_patience5/`. Finished runs are skipped, so relaunching after a session timeout
 resumes the sweep; unfinished runs restart from scratch. `--deadline <unix time>` (the session's end)
 keeps it from starting runs that would not finish in time, judged by this task's finished runs
 of the same kind; they are left for the next session (exit code 3).

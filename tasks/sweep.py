@@ -5,10 +5,16 @@
     python -m tasks.sweep intonation --dry-run     # show the plan and which runs are already done
     python -m tasks.sweep intonation --report      # test macro-F1, conditions x ranks
     python -m tasks.sweep emotion --runs /scratch/$USER/SAL_Project/runs --mirror ~/SAL_Project/runs
+    python -m tasks.sweep emotion:pitch --ranks 16,256 --conditions base --lr 1e-3,3e-4,1e-4   # LR pilot
+    python -m tasks.sweep phoneme --mode full             # full-rank baseline: one run per condition
+    python -m tasks.sweep phoneme --mode head             # decoder-only baseline (rank 0): one run
 
 Launch one task at a time. Each run is the task's own train.py with its defaults (steps, eval
 cadence, batches, loss); the sweep adds only the rank and the condition flags, and writes to
 <runs>/<group>/<encoder>[_patch]/lora_r<rank>_s<seed>[_vicreg][_mrec] (default <runs> = <repo>/runs);
+--mode full (every encoder weight trains from W0) and --mode head (frozen encoder, decoder only) are
+the two ends of the rank axis: no rank, runs named full_s<seed>... and head_s<seed>...; head runs only
+the base condition, since SSL and VICReg need trainable encoder weights.
 --frontend picks the encoder front end (fbank: filterbank frames + conv subsampling, the default;
 patch: AST-style spectrogram patches), and patch runs live under <encoder>_patch.
 
@@ -53,6 +59,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RANKS = (8, 16, 32, 64, 128, 256)
 EXIT_DEFERRED = 3  # some runs were left for the next session because of --deadline
+FULL_FRAMES = 24000  # --mode full batch for segment tasks, as LoRA (common/cli.py would use 16k, sized for d512_L16)
 CONDITIONS = {  # name -> (train.py flags, run-name suffix as built in common/cli.py)
     "base": ([], ""),
     "vicreg": (["--anticollapse", "vicreg"], "_vicreg"),
@@ -66,31 +73,45 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "phoneme": ("tasks.phoneme.train", [], "phoneme"),
     **{f"place_manner:{t}": ("tasks.place_manner.train", ["--target", t], f"place_manner_{t}")
        for t in ("manner", "place", "voicing")},
-    "intonation": ("tasks.intonation.train", [], "intonation"),
-    "emotion": ("tasks.emotion.train", [], "emotion"),
+    "intonation": ("tasks.intonation.train", [], "intonation"),  # log-mel only: the no-pitch control
+    "intonation:pitch": ("tasks.intonation.train", ["--use-pitch"], "intonation"),  # the final intonation runs
+    "emotion": ("tasks.emotion.train", [], "emotion"),  # log-mel only: the no-pitch control
+    "emotion:pitch": ("tasks.emotion.train", ["--use-pitch"], "emotion"),  # the final emotion runs
     "speaker_id": ("tasks.speaker_id.train", [], "speaker_id"),
 }
+
+
+def lr_tag(lr):
+    m, e = f"{lr:.0e}".split("e")
+    return f"{m}e{int(e)}"  # 0.0003 -> 3e-4
 
 
 def plan(args):
     module, extra, group = TASKS[args.task]
     frontend = getattr(args, "frontend", "fbank")
+    mode = getattr(args, "mode", "lora")
     encoder_dir = args.encoder if frontend == "fbank" else f"{args.encoder}_{frontend}"  # as common/cli.py
     rel = Path("_smoke" if args.smoke else "") / group / encoder_dir
+    conditions = [c for c in args.conditions if c == "base"] if mode == "head" else args.conditions
     jobs = []
-    for cond in args.conditions:
+    for cond in conditions:
         flags, suffix = CONDITIONS[cond]
-        for rank in args.ranks:
-            name = f"lora_r{rank}_s{args.seed}{suffix}"
-            out = Path(args.runs) / rel / name
-            cmd = [sys.executable, "-m", module, *extra, "--mode", "lora", "--rank", str(rank),
-                   "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
-                   "--out", str(out)]
-            if args.smoke:
-                cmd += ["--smoke", "--device", "cpu"]
-            jobs.append({"cond": cond, "rank": rank, "out": out, "cmd": cmd,
-                         "mirror": Path(args.mirror) / rel / name if args.mirror else None})
-    jobs.sort(key=lambda j: ("ssl" not in j["cond"], -j["rank"]))  # heaviest first
+        for rank in args.ranks if mode == "lora" else [None]:
+            for lr in getattr(args, "lr", None) or [None]:  # None: the task's own learning rate
+                name = ((f"lora_r{rank}" if rank else mode)  # as common/cli.py
+                        + f"_s{args.seed}{'_pitch' if '--use-pitch' in extra else ''}{suffix}"
+                        + (f"_lr{lr_tag(lr)}" if lr else ""))
+                out = Path(args.runs) / rel / name
+                cmd = [sys.executable, "-m", module, *extra, "--mode", mode, *(["--rank", str(rank)] if rank else []),
+                       "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
+                       "--out", str(out)] + (["--lr", repr(lr)] if lr else [])
+                if mode == "full":  # the LoRA runs' batch (segment tasks): the heaviest d1024_L4 LoRA
+                    cmd += ["--max-frames", str(FULL_FRAMES)]  # run peaked at 4.8 GB, + ~1.6 GB of weights/Adam
+                if args.smoke:
+                    cmd += ["--smoke", "--device", "cpu"]
+                jobs.append({"cond": cond, "rank": rank, "mode": mode, "out": out, "cmd": cmd,
+                             "mirror": Path(args.mirror) / rel / name if args.mirror else None})
+    jobs.sort(key=lambda j: ("ssl" not in j["cond"], -(j["rank"] or 0)))  # heaviest first
     return jobs
 
 
@@ -128,7 +149,7 @@ def mirror(job, final=False):
 
 
 def kind(job):
-    return "ssl" if "ssl" in job["cond"] else "base"
+    return f"{job['mode']}:{'ssl' if 'ssl' in job['cond'] else 'base'}"  # run time differs by mode
 
 
 def run_seconds(job):
@@ -151,7 +172,7 @@ def lane(device, todo, workers, state):
             return
         # --deadline (end of the GPU session): do not start a run if finished runs of its kind, or
         # failing that SSL runs (the slower kind), took longer than the time left.
-        took = state["took"].get(kind(job)) or state["took"].get("ssl")
+        took = state["took"].get(kind(job)) or state["took"].get(f"{job['mode']}:ssl")
         if state["deadline"] and took and time.time() + took > state["deadline"]:
             state["deferred"].append(job["out"].name)
             log(f"defer {job['out'].name}: ~{took / 60:.0f} min needed, "
@@ -186,9 +207,9 @@ def report(args):
     tests = None
     print(f"{args.task}: test macro-F1 (rows: condition, columns: rank)")
     jobs = plan(args)
-    for cond in args.conditions:
+    for cond in sorted({j["cond"] for j in jobs}, key=list(CONDITIONS).index):
         cells = []
-        for rank in args.ranks:
+        for rank in args.ranks if args.mode == "lora" else [None]:
             res = results_file(next(j for j in jobs if j["cond"] == cond and j["rank"] == rank))
             if res is None:
                 cells.append("-")
@@ -196,7 +217,8 @@ def report(args):
             r = json.loads(res.read_text())
             tests = tests or [k for k in r if isinstance(r[k], dict)]
             cells.append(" / ".join(f"{r[k]['macro_f1']:.4f}" for k in tests))
-        print(f"  {cond:11s} " + "  ".join(f"r{rank}: {c}" for rank, c in zip(args.ranks, cells)))
+        print(f"  {cond:11s} " + "  ".join(f"{f'r{rank}' if rank else args.mode}: {c}"
+                                            for rank, c in zip(args.ranks if args.mode == "lora" else [None], cells)))
     if tests and len(tests) > 1:
         print(f"  (cells: {' / '.join(tests)})")
 
@@ -204,6 +226,8 @@ def report(args):
 def main():
     p = argparse.ArgumentParser(description="LoRA rank sweep over the four loss conditions for one task.")
     p.add_argument("task", choices=list(TASKS))
+    p.add_argument("--mode", choices=["lora", "full", "head"], default="lora",
+                   help="lora: the rank sweep; full: full-rank baseline (one run per GPU); head: decoder-only baseline")
     p.add_argument("--ranks", type=lambda s: [int(x) for x in s.split(",")], default=list(RANKS))
     p.add_argument("--conditions", type=lambda s: s.split(","), default=list(CONDITIONS),
                    help=f"comma-separated subset of {','.join(CONDITIONS)}")
@@ -211,9 +235,12 @@ def main():
     p.add_argument("--frontend", choices=["fbank", "patch"], default="fbank",
                    help="encoder front end: filterbank frames + conv subsampling, or AST-style patches")
     p.add_argument("--seed", type=int, default=0, help="the run seed, W0 included (replicates: 1, 2, ...)")
+    p.add_argument("--lr", type=lambda s: [float(x) for x in s.split(",")], default=None,
+                   help="learning rates to sweep too, e.g. 1e-3,3e-4,1e-4 (default: the task's own); "
+                        "runs are then named ..._lr<lr>")
     p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
     p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
-    p.add_argument("--lanes", type=int, default=2, help="runs at once per GPU")
+    p.add_argument("--lanes", type=int, default=None, help="runs at once per GPU (default 2; 1 for --mode full)")
     p.add_argument("--num-workers", type=int, default=3,
                    help="data workers per run; fixed because training crops are drawn per worker")
     p.add_argument("--dry-run", action="store_true")
@@ -233,7 +260,8 @@ def main():
     devices = ["cpu"] if args.smoke else gpus()
     if not devices and not args.dry_run:
         sys.exit("no GPU visible: run inside a GPU allocation (or use --smoke)")
-    lanes = [d for d in devices for _ in range(1 if args.smoke else args.lanes)]
+    per_gpu = args.lanes or (1 if args.mode == "full" else 2)  # a full-rank run needs about twice the memory
+    lanes = [d for d in devices for _ in range(1 if args.smoke else per_gpu)]
     workers = args.num_workers
     log(f"{args.task} (seed {args.seed}, {args.frontend} front end): {len(jobs)} runs, "
         f"{len(jobs) - len(todo)} done, {len(todo)} to run on "

@@ -57,13 +57,6 @@ def hf_files():
 
 def other_files():
     entries = []
-    # RAVDESS speech-only audio (cross-corpus emotion test); Zenodo publishes md5.
-    with urllib.request.urlopen("https://zenodo.org/api/records/1188976", timeout=60) as r:
-        rec = json.load(r)
-    f = next(f for f in rec["files"] if f["key"] == "Audio_Speech_Actors_01-24.zip")
-    algo, digest = f["checksum"].split(":")
-    entries.append((f"https://zenodo.org/records/1188976/files/{f['key']}?download=1",
-                    RAW / "ravdess" / f["key"], algo, digest, f["size"]))
     # CREMA-D official repo snapshot: label CSVs + git-lfs pointers (sha256 of every WAV),
     # used to verify the mirror's audio. No published checksum for the snapshot itself.
     entries.append(("https://codeload.github.com/CheyneyComputerScience/CREMA-D/zip/refs/heads/master",

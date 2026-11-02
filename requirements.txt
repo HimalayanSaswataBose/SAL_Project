@@ -6,3 +6,4 @@ pandas==2.3.2
 pyarrow==20.0.0
 soundfile==0.14.0
 praat-parselmouth==0.4.7
+panphon==0.22.2

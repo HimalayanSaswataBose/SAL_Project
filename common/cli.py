@@ -52,7 +52,8 @@ def parser(task, defaults):
     p.add_argument("--max-steps", type=int, default=defaults.get("max_steps", 20000))
     p.add_argument("--lr", type=float, default=None, help="default: 1e-3 (lora/head), 3e-4 (full)")
     p.add_argument("--eval-every", type=int, default=defaults.get("eval_every", 1000))
-    p.add_argument("--patience", type=int, default=5)
+    p.add_argument("--patience", type=int, default=defaults.get("patience", 5),
+                   help="stop after this many evaluations without a better dev macro-F1")
     p.add_argument("--max-frames", type=int, default=None,
                    help="padded input frames per training batch (segment tasks; default 24000, 16000 for full)")
     p.add_argument("--num-workers", type=int, default=4)

@@ -1,7 +1,7 @@
 """Precompute log-mel filterbanks and pitch for every corpus split, straight from the archives.
 
     python -m precompute.features [--workers N] librispeech:dev-clean librispeech:test-clean \
-        librispeech:train-clean-100 cremad ravdess
+        librispeech:train-clean-100 cremad
 
 Output per split under data/features/<corpus>/<split>/:
   fbank.npy      float16 (N_frames, 80)  Kaldi-compatible log-mel (precompute/fbank.py), unnormalised
@@ -30,7 +30,6 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import soundfile as sf
-from scipy.signal import resample_poly
 
 from . import fbank, pitch
 
@@ -124,44 +123,7 @@ def cremad(_split=None):
     return rows, groups, 2.0
 
 
-RAVDESS_EMOTIONS = {"01": "neutral", "02": "calm", "03": "happy", "04": "sad",
-                    "05": "angry", "06": "fearful", "07": "disgust", "08": "surprised"}
-
-
-def ravdess(_split=None):
-    """Speech-only RAVDESS, resampled 48 kHz -> 16 kHz (polyphase, scipy)."""
-    z = zipfile.ZipFile(RAW / "ravdess" / "Audio_Speech_Actors_01-24.zip")
-    names = sorted(n for n in z.namelist() if n.endswith(".wav"))
-    rows = []
-    for n in names:
-        info = sf.info(io.BytesIO(z.read(n)))
-        assert info.samplerate == 48000, n
-        modality, channel, emo, intensity, statement, rep, actor = Path(n).stem.split("-")
-        rows.append({"utt_id": Path(n).stem, "member": n, "speaker": actor,
-                     "emotion": RAVDESS_EMOTIONS[emo], "intensity": intensity,
-                     "statement": statement, "repetition": rep,
-                     "n_samples": -(-info.frames // 3), "duration": info.frames / 48000})
-
-    def load(i):
-        x, _ = sf.read(io.BytesIO(z.read(rows[i]["member"])), dtype="float64")
-        if x.ndim == 2:
-            x = x.mean(axis=1)
-        y = np.clip(np.rint(resample_poly(x, 1, 3) * 32768.0), -32768, 32767).astype(np.int16)
-        assert len(y) == rows[i]["n_samples"]
-        return y
-
-    def groups(skip):
-        by_actor = {}
-        for i, r in enumerate(rows):
-            by_actor.setdefault(r["speaker"], []).append(i)
-        for actor, idx in by_actor.items():
-            if actor not in skip:
-                yield actor, [(i, load(i)) for i in idx]
-
-    return rows, groups, 2.0
-
-
-READERS = {"librispeech": librispeech, "cremad": cremad, "ravdess": ravdess}
+READERS = {"librispeech": librispeech, "cremad": cremad}
 
 
 # ---------------------------------------------------------------- writer

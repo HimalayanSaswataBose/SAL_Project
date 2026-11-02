@@ -8,3 +8,8 @@
 /runs/
 __pycache__/
 *.pyc
+# analysis/results: the session scratch (chain.py, one-off scripts, logs, code snapshots, backups) stays out
+# of git; only the analysis figures and summaries (phase2/) and the run report (runlist.md) are tracked.
+/analysis/results/*
+!/analysis/results/phase2/
+!/analysis/results/runlist.md

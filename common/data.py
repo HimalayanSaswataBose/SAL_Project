@@ -8,7 +8,7 @@ Two item types:
 Every task is normalised with the same global mean/std (LibriSpeech train-clean-100), so the
 shared frozen encoder always receives one input distribution. use_pitch appends two
 channels: log-F0 relative to the item's voiced mean (interpolated through unvoiced frames)
-and a voicing flag.
+and a voicing flag, likewise standardised with fixed constants (PITCH_MEAN, PITCH_STD).
 """
 import json
 from pathlib import Path
@@ -51,6 +51,12 @@ def global_norm():
     return np.asarray(stats["mean"], np.float32), np.asarray(stats["std"], np.float32)
 
 
+# log-F0 (relative to the item's voiced mean) and voicing over 775k frames of 3000 random
+# intonation train phrases (train-clean-100): mean -0.005 / 0.619, std 0.182 / 0.486.
+PITCH_MEAN = np.array([0.0, 0.62], np.float32)
+PITCH_STD = np.array([0.18, 0.49], np.float32)
+
+
 def pitch_channels(p):
     f0 = p[:, 0].astype(np.float32)
     voiced = np.flatnonzero(f0 > 0)
@@ -59,7 +65,7 @@ def pitch_channels(p):
         logf0 = np.log(f0[voiced])
         out[:, 0] = np.interp(np.arange(len(f0)), voiced, logf0 - logf0.mean())
         out[voiced, 1] = 1.0
-    return out
+    return (out - PITCH_MEAN) / PITCH_STD
 
 
 class _Base(torch.utils.data.Dataset):
