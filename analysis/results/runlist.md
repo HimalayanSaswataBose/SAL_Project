@@ -646,3 +646,15 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
   cannot read: run_pilot now refuses with a log line unless PILOT_CODE is under home (pilot finished 2026-10-29).
   --plan runs clean (0 runs to go). Launch: python3 /share6/saswata.bose/SAL_Project/analysis/results/chain.py ...
 - Old one-off scripts were updated to the new address in the reorganisation below.
+
+## 2026-11-02 05:35 — the user: "copy only the required code back to home to run pilots; keep figures and report in
+## git, not everything; move sal_scratch to analysis/ and rename to results/; change all mentions"
+- Scratch folder is now /share6/saswata.bose/SAL_Project/analysis/results (login node only). Git tracks phase2/ and
+  this file only (.gitignore whitelist); reports/phase2 moved here (git mv). Local commit 96e41f9, not pushed.
+- Home copy of the frozen pilot code: ~/SAL_Project/analysis/results/pilot_code (data -> home data, runs ->
+  ~/SAL_Project/runs/pilot). Checked from gnode094 (CPU srun): reads data, sweep --dry-run works.
+- chain.py (backup chain.py.bak-<time>): PILOT_CODE = REPO/analysis/results/pilot_code, PILOT_OUT = runs/pilot (new pilot
+  runs; pilot_done() checks old_pilots and PILOT_OUT), GO/lock next to the script. --plan clean.
+- Mentions updated: chain.py, old one-off scripts (login-side paths -> /share6/.../analysis/results; pilot_code -> the
+  home copy), this file, memory notes; .bak-* backups and old logs left as they were.
+- Leftover home stub ~/SAL_Project/sal_scratch (two runner logs) folded into analysis/results/*.home-stub.log and removed.
