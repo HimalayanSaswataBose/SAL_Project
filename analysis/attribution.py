@@ -418,6 +418,34 @@ def analyse(task, frontend, model_name, args):
         torch.cuda.empty_cache()
 
 
+def examples_only(task, frontend, model_name, idx, args):
+    """Full IG and Grad-CAM maps for chosen items of the same seeded sample (indices into it), for
+    example figures: <out>/<task>/<encoder dir>/<model>_examples.npz. The main per-item outputs are
+    left untouched."""
+    path = run_dir(Path(args.runs), task, frontend, model_name)
+    model, cfg = load_model(path, args.device)
+    items, classes, source = sample_items(task, args.per_class)
+    items = [items[i] for i in idx]
+    labels = np.array([it[2] for it in items])
+    preds = forward_scores(model, items, args.device, args.max_frames).argmax(1)
+    cams, _ = gradcam_and_saliency(model, items, preds.tolist(), args.device, args.max_frames)
+    ig, gap = integrated_gradients(model, items, preds.tolist(), args.device, args.max_frames, args.steps)
+    out = Path(args.out) / task / encoder_dir("d1024_L4", frontend)
+    out.mkdir(parents=True, exist_ok=True)
+    maps = {f"ex{i}_{k}": v.astype(np.float16) for i, it, g, c in zip(idx, items, ig, cams)
+            for k, v in (("feats", it[0]), ("ig", g), ("cam", c))}
+    np.savez_compressed(out / f"{model_name}_examples.npz", example_index=np.asarray(idx), labels=labels, preds=preds,
+                        gap=gap, item_utt=np.array([it[3][0] for it in items]),
+                        item_start=np.array([it[3][1] for it in items]),
+                        segs=np.array([it[1] if it[1] else (-1, -1) for it in items]),
+                        classes=np.array(classes), source=np.array(source), **maps)
+    wrong = [f"{i}: {classes[y]} -> {classes[q]}" for i, y, q in zip(idx, labels, preds) if y != q]
+    print(f"{task} {frontend} {model_name}: {len(idx)} example items, wrong: {wrong or 'none'}", flush=True)
+    del model
+    if args.device.startswith("cuda"):
+        torch.cuda.empty_cache()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("task", choices=list(TASKS))
@@ -431,14 +459,20 @@ def main():
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--verify", action="store_true", help="first rescore the whole test split and compare")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--examples", default=None,
+                   help="JSON {task: {frontend: [item index]}}: only compute full example maps for these items")
     args = p.parse_args()
     default_n = {"phoneme": 40, "intonation": 200, "emotion": 140, "speaker_id": 4}
     args.per_class = args.per_class or default_n[args.task]
     if args.smoke:
         args.per_class, args.steps, args.out = 1, 4, str(Path(args.out) / "_smoke")
+    chosen = json.loads(Path(args.examples).read_text())[args.task] if args.examples else None
     for frontend in args.frontend.split(","):
         for m in args.models.split(","):
-            analyse(args.task, frontend, m, args)
+            if chosen is not None:
+                examples_only(args.task, frontend, m, chosen[frontend], args)
+            else:
+                analyse(args.task, frontend, m, args)
 
 
 if __name__ == "__main__":

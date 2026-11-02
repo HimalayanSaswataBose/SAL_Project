@@ -73,7 +73,16 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     d = Path(att_dir) / task / encoder_dir("d1024_L4", frontend)
-    data = {m: np.load(d / f"{m}.npz") for m in models if (d / f"{m}.npz").exists()}
+    data, get = {}, {}
+    for m in models:  # <model>_examples.npz (chosen items, e.g. all models correct) if present, else <model>.npz
+        f = d / f"{m}_examples.npz"
+        if f.exists():
+            data[m] = np.load(f)
+            pos = {int(i): k for k, i in enumerate(data[m]["example_index"])}
+            get[m] = (lambda z, pos: lambda key, i: z[key][pos[int(i)]])(data[m], pos)
+        elif (d / f"{m}.npz").exists():
+            data[m] = np.load(d / f"{m}.npz")
+            get[m] = (lambda z: lambda key, i: z[key][int(i)])(data[m])
     info = {m: json.loads((d / f"{m}.json").read_text()) for m in data}
     ref = list(data)[-1]
     z0 = data[ref]
@@ -84,21 +93,22 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
     out.mkdir(parents=True, exist_ok=True)
     chosen, seen = [], {}
     for i in z0["example_index"]:
-        c = classes[int(z0["labels"][i])]
+        c = classes[int(get[ref]("labels", i))]
         if (only is None or c in only) and (per_class is None or seen.get(c, 0) < per_class):
             chosen.append(i)
             seen[c] = seen.get(c, 0) + 1
     chosen = chosen[:limit]
     for n_done, i in enumerate(chosen):
-        utt, start = int(z0["item_utt"][i]), int(z0["item_start"][i])
+        utt, start = int(get[ref]("item_utt", i)), int(get[ref]("item_start", i))
         n = len(z0[f"ex{i}_feats"])
         x, row = raw_audio(source, utt)
         x = x[start * HOP: (start + n - 1) * HOP + WIN]
         t_audio = np.arange(len(x)) / SR
         t_frame = (np.arange(n) * HOP + WIN / 2) / SR
         f, t, spec = spectrogram(x, 4, 1, 512)
-        y = int(z0["labels"][i])
-        segs = z0["segs"][i]
+        y = int(get[ref]("labels", i))
+        segs = get[ref]("segs", i)
+        preds = {m: classes[int(get[m]("preds", i))] for m in data}
         target = ""
         if segs[0] >= 0:
             s0, e0 = segs[0] * HOP / SR, segs[1] * HOP / SR
@@ -110,7 +120,10 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
         for c in range(2):
             for r in range(rows):
                 axes[r, c] = fig.add_subplot(gs[r, c], sharex=None if (r == 0 and c == 0) else axes[0, 0])
-        fig.suptitle(f"{task} ({frontend}), {row.utt_id}: true {classes[y]}{target}", fontsize=10)
+        verdict = (f"predicted label: {classes[y]} by all {len(preds)} models" if all(v == classes[y] for v in preds.values())
+                   else "predicted labels: " + ", ".join(f"{LABEL[m]} {v}" for m, v in preds.items()))
+        fig.suptitle(f"{task} ({frontend}), {row.utt_id}{target}\ncorrect label: {classes[y]}   |   {verdict}",
+                     fontsize=10)
         axes[0, 0].set_title("Integrated Gradients for the predicted class (red: raises its score, blue: lowers it)",
                              fontsize=9)
         axes[0, 1].set_title("Grad-CAM for the predicted class (front end's last time-frequency layer; non-negative)",
@@ -125,8 +138,8 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
             ax.set_ylim(0, 8000)
             ax.set_ylabel("spectrogram\n4 ms window\nHz" if c == 0 else "Hz", fontsize=8)
         for r, m in enumerate(data, start=2):
-            pred = classes[int(data[m]["preds"][i])]
-            label = f"{LABEL[m]}\npredicts {pred}"
+            pred = preds[m]
+            label = f"{LABEL[m]}\npredicted: {pred}" + (" (correct)" if pred == classes[y] else " (WRONG)")
             ig = data[m][f"ex{i}_ig"].astype(np.float32)
             lim = np.quantile(np.abs(ig[:, :80]), 0.995) or 1.0
             ax = axes[r, 0]
@@ -146,7 +159,7 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
                 ax.text(0.5, 0.5, "zero everywhere: no positive evidence from the log-mel front end",
                         transform=ax.transAxes, ha="center", va="center", color="white", fontsize=8)
             ax.set_ylim(0, 8000)
-            ax.set_ylabel(f"{LABEL[m]}\nHz", fontsize=7)
+            ax.set_ylabel(f"{LABEL[m]}\npredicted: {pred}\nHz", fontsize=7)
         for r in range(rows - 1):
             for c in range(2):
                 axes[r, c].tick_params(labelbottom=False)

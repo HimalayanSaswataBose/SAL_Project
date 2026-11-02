@@ -151,6 +151,11 @@ methods:
 Each model row is scaled to its own maximum (IG: its 99.5th percentile of |IG|). Rows show where a
 model looks, not how strongly one model relies on the input compared with another.
 
+Every example is an item that all five models classify correctly, chosen from the saved per-item
+predictions of all ten models, fbank and patch (24-52% of the sampled items qualify, depending on the task); fbank and patch figures show the same items. Each title gives the
+correct label and the predicted label, and each row repeats its model's prediction. The maps
+explain correct decisions only.
+
 ### Phoneme
 
 **Where in time** (share of |IG| / density relative to an even spread; fbank; patch is similar):
@@ -197,10 +202,15 @@ Example: /s/ (6.98-7.13 s), zoomed to the phone +-0.4 s. In both methods every m
 sits on the frication noise at 4-8 kHz. Grad-CAM shows it as one blob for the LoRA models; full
 rank's Grad-CAM also lights up the stop burst at 7.42 s, a later sound in the same utterance.
 
-![/s/](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom.png)
+![/s/, fbank](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom.png)
 
-More: `/t/` (burst and closure, `..._T_zoom.png`), `/iy/` (high F2, `..._IY_zoom.png`), `/m/`
-(murmur, `..._M_zoom.png`), and the whole utterance for /s/ (`..._S_full.png`).
+The same item with the patch front end:
+
+![/s/, patch](analysis/results/phase2/figures/examples/phoneme_patch_item1120_S_zoom.png)
+
+More, each for fbank and patch (`phoneme_fbank_...`, `phoneme_patch_...`): `/t/` (burst and closure,
+`..._T_zoom.png`), `/iy/` (high F2, `..._IY_zoom.png`), `/m/` (murmur, `..._M_zoom.png`), and the whole
+utterance for /s/ (`..._S_full.png`).
 
 ### Intonation
 
@@ -272,7 +282,9 @@ with recording-session cues and with some speakers failing entirely on an unseen
   - spectral claims above use segment-restricted profiles and occlusion, which is causal;
   - temporal claims are backed by occlusion of the segment, its context and the final 300 ms.
 - **Methods agree only partly.** Grad-CAM at the front end resolves only 19 (fbank) or 9 (patch)
-  frequency rows and sees no pitch. Its spectral profiles correlate weakly with IG (median Spearman
+  frequency rows and sees no pitch. For patch it is the least reliable: that front end is one linear
+  map of 16-bin patches with no nonlinearity, and in the examples its Grad-CAM often marks silence where
+  IG marks the phone (e.g. the /t/ burst). Its spectral profiles correlate weakly with IG (median Spearman
   .23, range -.04 to .89). IG and occlusion band profiles agree well for fbank phoneme LoRA r64 and
   above and full rank (.79-.86) and for fbank full-rank speaker ID (.90), and poorly elsewhere.
 - **Small samples where noted.** Segment spectra and the low-energy shares come from the stored
