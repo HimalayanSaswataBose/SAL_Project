@@ -491,6 +491,56 @@ enrolment from the new session are the standard remedies.
   emotion 820, speaker ID 836 per model). The example figures show 24 items per front end, chosen so
   that every model is correct. One seed throughout.
 
+## Representations: t-SNE of the train and test sets
+
+`analysis/tsne.py`; figures `analysis/results/phase2/figures/tsne/tsne_<task>_<front end>_<encoder|decoder>.png`,
+scores `analysis/results/phase2/tsne_knn.json`. For every task, front end and model (head only, LoRA
+r8 ... r256, full rank; base condition), two representations of the same sampled items:
+- the encoder output pooled per item, which is what the decoder receives;
+- the decoder's last hidden layer, the input of its output layer.
+
+Train and test samples are embedded together (PCA to 50 dimensions, then t-SNE), so the train and test
+panels of a model share coordinates. Samples:
+- phoneme: 30 segments per phone per split, coloured by manner;
+- intonation: 300 phrases per class;
+- emotion: 150 clips per class from train, and every test clip;
+- speaker ID: 24 speakers, the 12 that fail most and 12 that never fail, 20 utterances per split.
+
+Each title gives the 10-nearest-neighbour accuracy: each test item is labelled by its 10 most similar
+training items in the original representation.
+
+| 10-NN accuracy, fbank (patch within .05) | head only | r8 | r16 | r32 | r64 | r128 | r256 | full rank |
+|---|---|---|---|---|---|---|---|---|
+| phoneme, encoder | .08 | .56 | .60 | .64 | .65 | .69 | .66 | .91 |
+| phoneme, decoder | .42 | .69 | .74 | .76 | .78 | .80 | .81 | .93 |
+| intonation, encoder | .37 | .94 | .94 | .94 | .94 | .94 | .94 | .94 |
+| emotion, encoder | .39 | .59 | .61 | .62 | .62 | .61 | .62 | .62 |
+| emotion, decoder | .54 | .60 | .62 | .61 | .60 | .62 | .61 | .63 |
+| speaker ID, decoder | .54 | .50 | .50 | .51 | .50 | .50 | .50 | .51 |
+
+- **Phoneme.** The random encoder has no phone structure (.08). LoRA's encoder output is a continuum
+  ordered by manner: vowels on one side, stops, fricatives, affricates and nasals on the other. Phones
+  overlap within it (.56-.69, rising with rank), and the decoder sharpens it (.69-.81). Full rank's
+  encoder output is already about 39 separate phone clusters (.91). The full-rank advantage is an
+  encoder that separates phones itself; LoRA's encoder delivers manner, and the decoder does the rest.
+- **Intonation.** The random encoder has no structure (.37). From LoRA r8 upward the encoder output
+  forms three regions, with level between rise and fall, the natural order of a pitch movement. Test
+  items fall on the training regions (.92-.94 at every rank): one adapter of the smallest rank
+  suffices, as the F1 curve showed.
+- **Emotion.** The training clips form clean clusters per emotion from r16 upward, and anger stays
+  separate on the test set too. The test clips (unseen actors) spread between the other clusters
+  (disgust, fear, sadness, neutral), so the 10-NN accuracy stays at about .60 for every model. The
+  limit is generalisation to new actors, not separability of the training data.
+- **Speaker ID.** The test panel draws an arrow from each speaker's training centre to its test centre.
+  Speakers that never fail have their test utterances on top of their training cluster, so their arrows
+  barely show. Failing speakers' test utterances form an equally tight cluster somewhere else (long
+  arrows), at every rank and for full rank: the displaced voice of the probe above. The 10-NN accuracy
+  is .50 by construction (half the speakers were chosen because they fail).
+
+![t-SNE phoneme fbank encoder](analysis/results/phase2/figures/tsne/tsne_phoneme_fbank_encoder.png)
+
+![t-SNE speaker ID fbank decoder](analysis/results/phase2/figures/tsne/tsne_speaker_id_fbank_decoder.png)
+
 ## Next
 
 - Done 2026-11-02: IG from silence and blur baselines with per-item segment profiles (above), and
