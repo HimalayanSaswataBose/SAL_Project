@@ -682,3 +682,10 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
 - Pause test: pauses-only 6-10% acc (fbank full 23%, chance .5%); removing pauses ~ removing equal speech
   (except patch head -.037); failing speakers stay failing. Channel hypothesis not supported.
 - Example figures redrawn with blur-baseline IG (86 in home, 20 curated).
+
+## 2026-11-02 19:22 — the user: "Delve deeper to explain the Speaker-ID performance"
+- speaker_deep.py stats (CPU): session shift predicts failure (LTAS AUC .86); recall consistent across 58 runs (.90).
+- speaker_deep.py probe: GPU session 53360 (gnode098) started 19:04 (estimate had said next day), done 19:20,
+  released. Reduced CPU duplicate 53386 cancelled once the GPU run finished. u22 / u22-cpu: account hai not allowed.
+- Findings: 5 new-session enrolment utterances -> .98-.997 for every model; LTAS removal .01-.31; oracle LTAS .82-.97;
+  other speaker's LTAS -> 45-90% predicted as donor.
