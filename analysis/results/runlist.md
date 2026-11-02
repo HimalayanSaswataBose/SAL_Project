@@ -667,3 +667,9 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
   ~/SAL_Project with PYTHONPATH=<copy> silently imports the synced (older) analysis/. Run from the copy's folder.
 - Another instance of this session on ada-gw1 started 4 GPU sessions at 05:19 (52758-52761) and reran the phoneme
   attribution (same results); all released by 05:47. Not started from this (gw2) session.
+
+## 2026-11-02 06:23 — the user: examples must state correct and predicted labels and be correct; include patch;
+## the same samples correct across all models (fbank and patch)
+- Selection (tmp/attr/select_correct.py): items all 10 models predict correctly, same for fbank and patch; 24-52% of
+  sampled items qualify. attribution.py --examples recomputed their maps (GPU session 52793, gnode094, released):
+  40 model runs, 0 wrong. 86 figures in ~/SAL_Project/runs/attribution/figures/examples; 20 curated in the repo.
