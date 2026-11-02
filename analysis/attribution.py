@@ -274,6 +274,130 @@ def integrated_gradients(model, items, targets, device, max_frames, steps, rule=
     return maps, gap
 
 
+SILENCE_QUANTILE = 0.10  # silence baseline: mean of the item's quietest 10% of frames
+BLUR_SIGMA = (10.0, 8.0)  # blur baseline: Gaussian sigma in frames (10 ms) and mel bins
+
+
+def baseline_for(x, kind):
+    """IG baseline for one item's normalised input x (T, D).
+
+    zero:    the all-zero input (training-mean frame); degenerate for the zero-bias W0 (LayerNorm on
+             an almost-zero vector), see the completeness gaps.
+    silence: every frame is the mean of the item's own quietest 10% of frames (same recording and
+             channel); pitch channels at their unvoiced value (log-F0 at its mean, voicing 0).
+    blur:    the input smoothed with a Gaussian of 100 ms x 8 mel bins (pitch channels over time only):
+             keeps the slow energy envelope, removes formant, harmonic and burst detail
+             (Sturmfels et al., 2020, "Visualizing the impact of feature attribution baselines")."""
+    from common.data import PITCH_MEAN, PITCH_STD
+    if kind == "zero":
+        return np.zeros_like(x)
+    mel = x[:, :N_MELS]
+    if kind == "silence":
+        energy = mel.mean(1)
+        quiet = np.argsort(energy)[:max(1, int(round(SILENCE_QUANTILE * len(energy))))]
+        out = np.repeat(mel[quiet].mean(0, keepdims=True), len(x), 0)
+        if x.shape[1] > N_MELS:
+            unvoiced = (np.array([0.0, 0.0], np.float32) - PITCH_MEAN) / PITCH_STD
+            out = np.concatenate([out, np.repeat(unvoiced[None, :], len(x), 0)], 1)
+        return out.astype(np.float32)
+    if kind == "blur":
+        from scipy.ndimage import gaussian_filter, gaussian_filter1d
+        out = np.empty_like(x)
+        out[:, :N_MELS] = gaussian_filter(mel, sigma=BLUR_SIGMA, mode="nearest")
+        if x.shape[1] > N_MELS:
+            out[:, N_MELS:] = gaussian_filter1d(x[:, N_MELS:], sigma=BLUR_SIGMA[0], axis=0, mode="nearest")
+        return out
+    raise ValueError(kind)
+
+
+def integrated_gradients_from(model, items, targets, device, max_frames, steps, kind):
+    """IG along the straight path from baseline_for(x, kind) to x (midpoint rule). Returns maps (T, D),
+    the completeness gap and the target score at x and at the baseline."""
+    base = [torch.from_numpy(baseline_for(it[0], kind)) for it in items]
+    nodes, weights = quadrature(steps, "midpoint")
+    grads = [np.zeros_like(it[0]) for it in items]
+    for pairs in batches(items, steps, max_frames):
+        batch = make_batch(items, pairs, device, transform=lambda x, i, c: base[i] + float(nodes[c]) * (x - base[i]))
+        batch["feats"].requires_grad_(True)
+        s = scores(model, batch)
+        idx = torch.tensor([targets[i] for i, _ in pairs], device=device)
+        s.gather(1, idx[:, None]).sum().backward()
+        g = batch["feats"].grad.detach().cpu().numpy()
+        for k, (i, c) in enumerate(pairs):
+            grads[i] += g[k, : len(items[i][0])] * weights[c]
+    maps = [(it[0] - b.numpy()) * g for it, b, g in zip(items, base, grads)]
+    f_x = forward_scores(model, items, device, max_frames)
+    f_0 = forward_scores(model, items, device, max_frames, transform=lambda x, i, c: base[i])
+    t = np.asarray(targets)
+    fx, f0 = f_x[np.arange(len(t)), t], f_0[np.arange(len(t)), t]
+    gap = np.array([abs(m.sum() - (a - b)) / max(1e-6, abs(a - b)) for m, a, b in zip(maps, fx, f0)], np.float32)
+    return maps, gap, fx, f0
+
+
+def per_item_profiles(maps, items, kind, low_quarter=0.25):
+    """Per item, from |IG|: the share on the segment +-2 frames per channel (segment tasks) with the
+    segment's mean input spectrum, and the share on low-energy frames (frame energy in the bottom
+    quarter of the item's own range: pauses and silence) with the share of such frames."""
+    seg_bands, seg_input, low = [], [], []
+    for m, it in zip(maps, items):
+        x, seg = it[0], it[1]
+        a = np.abs(m)
+        if kind == "segment":
+            s, e = seg
+            w = a[max(0, s - 2): e + 2].sum(0)
+            seg_bands.append(w / max(w.sum(), 1e-12))
+            seg_input.append(x[s:e, :N_MELS].mean(0))
+        energy = x[:, :N_MELS].mean(1)
+        is_low = energy < energy.min() + low_quarter * (energy.max() - energy.min())
+        low.append([a[is_low].sum() / max(a.sum(), 1e-12), is_low.mean()])
+    return (np.asarray(seg_bands, np.float32) if seg_bands else None,
+            np.asarray(seg_input, np.float32) if seg_input else None, np.asarray(low, np.float32))
+
+
+def ig_rerun(task, frontend, model_name, kind, args, example_idx=None):
+    """Integrated Gradients only, from a non-zero baseline, on the same seeded items as analyse().
+    Writes <out>/<task>/<encoder dir>/<model>_ig_<kind>.npz: per-item channel and temporal profiles,
+    segment-restricted profiles (phoneme), low-energy shares, completeness gaps, plus full maps for
+    example_idx (indices into the sample) if given. Grad-CAM and occlusion do not depend on the IG
+    baseline and stay in <model>.npz / .json."""
+    t0 = time.time()
+    path = run_dir(Path(args.runs), task, frontend, model_name)
+    model, cfg = load_model(path, args.device)
+    items, classes, source = sample_items(task, args.per_class)
+    labels = np.array([it[2] for it in items])
+    kind_task = TASKS[task][0]
+    preds = forward_scores(model, items, args.device, args.max_frames).argmax(1)
+    maps, gap, fx, f0 = integrated_gradients_from(model, items, preds.tolist(), args.device, args.max_frames,
+                                                  args.steps, kind)
+    bands, temporal = summarise(maps, items, kind_task)
+    seg_bands, seg_input, low = per_item_profiles(maps, items, kind_task)
+    extra = {}
+    for i in (example_idx or []):
+        extra.update({f"ex{i}_feats": items[i][0].astype(np.float16), f"ex{i}_ig": maps[i].astype(np.float16),
+                      f"ex{i}_base": baseline_for(items[i][0], kind).astype(np.float16)})
+    out = Path(args.out) / task / encoder_dir("d1024_L4", frontend)
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / f"{model_name}_ig_{kind}.npz", labels=labels, preds=preds, gap=gap, f_x=fx, f_0=f0,
+                        ig_bands=bands, ig_time=temporal, low_energy=low,
+                        **({"seg_bands": seg_bands, "seg_input": seg_input} if seg_bands is not None else {}),
+                        segs=np.array([it[1] if it[1] else (-1, -1) for it in items]),
+                        item_utt=np.array([it[3][0] for it in items]), item_start=np.array([it[3][1] for it in items]),
+                        example_index=np.asarray(example_idx or [], int), **extra)
+    summary = {"task": task, "frontend": frontend, "model": model_name, "baseline": kind, "ig_steps": args.steps,
+               "n_items": len(items), "accuracy_on_items": float((labels == preds).mean()),
+               "ig_completeness_gap": {"median": float(np.median(gap)), "p90": float(np.quantile(gap, 0.9))},
+               "score_x_minus_baseline_median": float(np.median(fx - f0)),
+               "pitch_share_ig": float(bands[:, N_MELS:].sum(1).mean()) if TASKS[task][1] else None,
+               "low_energy": {"ig_share": float(low[:, 0].mean()), "frame_share": float(low[:, 1].mean())},
+               "seconds": round(time.time() - t0, 1)}
+    (out / f"{model_name}_ig_{kind}.json").write_text(json.dumps(summary, indent=1))
+    print(f"{task} {frontend} {model_name} IG[{kind}]: {len(items)} items, gap median {summary['ig_completeness_gap']['median']:.3f} "
+          f"p90 {summary['ig_completeness_gap']['p90']:.3f}, {summary['seconds']} s", flush=True)
+    del model
+    if args.device.startswith("cuda"):
+        torch.cuda.empty_cache()
+
+
 def occlusion(model, items, targets, labels, device, max_frames, pitch, segment):
     """Score of the predicted class and accuracy after setting parts of the input to the baseline."""
     variants = {f"mel_{a}-{b}": (lambda a, b: lambda x, i, c: _zero(x, cols=slice(a, b)))(a, b) for a, b in MEL_BANDS}
@@ -459,6 +583,8 @@ def main():
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--verify", action="store_true", help="first rescore the whole test split and compare")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--ig-baseline", default=None, choices=["silence", "blur", "zero"],
+                   help="only re-run Integrated Gradients from this baseline (writes <model>_ig_<baseline>.npz)")
     p.add_argument("--examples", default=None,
                    help="JSON {task: {frontend: [item index]}}: only compute full example maps for these items")
     args = p.parse_args()
@@ -469,7 +595,9 @@ def main():
     chosen = json.loads(Path(args.examples).read_text())[args.task] if args.examples else None
     for frontend in args.frontend.split(","):
         for m in args.models.split(","):
-            if chosen is not None:
+            if args.ig_baseline:
+                ig_rerun(args.task, frontend, m, args.ig_baseline, args, chosen[frontend] if chosen else None)
+            elif chosen is not None:
                 examples_only(args.task, frontend, m, chosen[frontend], args)
             else:
                 analyse(args.task, frontend, m, args)

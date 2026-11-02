@@ -68,7 +68,11 @@ def spectrogram(x, win_ms, hop_ms, nfft):
     return f, t + nper / 2 / SR - nper / 2 / SR, 20 * np.log10(np.abs(z) + 1e-6)
 
 
-def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=None, zoom=0.4):
+BASELINE_TEXT = {None: "from the training-mean input", "zero": "from the training-mean input",
+                 "silence": "from the item's own silence", "blur": "from a blurred copy of the input"}
+
+
+def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=None, zoom=0.4, ig_baseline=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -84,6 +88,7 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
             data[m] = np.load(d / f"{m}.npz")
             get[m] = (lambda z: lambda key, i: z[key][int(i)])(data[m])
     info = {m: json.loads((d / f"{m}.json").read_text()) for m in data}
+    igmaps = {m: np.load(d / f"{m}_ig_{ig_baseline}.npz") for m in data} if ig_baseline else {}
     ref = list(data)[-1]
     z0 = data[ref]
     classes, source = info[ref]["classes"], info[ref]["source"]
@@ -124,8 +129,8 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
                    else "predicted labels: " + ", ".join(f"{LABEL[m]} {v}" for m, v in preds.items()))
         fig.suptitle(f"{task} ({frontend}), {row.utt_id}{target}\ncorrect label: {classes[y]}   |   {verdict}",
                      fontsize=10)
-        axes[0, 0].set_title("Integrated Gradients for the predicted class (red: raises its score, blue: lowers it)",
-                             fontsize=9)
+        axes[0, 0].set_title(f"Integrated Gradients {BASELINE_TEXT[ig_baseline]} for the predicted class "
+                             "(red: raises its score, blue: lowers it)", fontsize=9)
         axes[0, 1].set_title("Grad-CAM for the predicted class (front end's last time-frequency layer; non-negative)",
                              fontsize=9)
         for c in range(2):
@@ -140,7 +145,7 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
         for r, m in enumerate(data, start=2):
             pred = preds[m]
             label = f"{LABEL[m]}\npredicted: {pred}" + (" (correct)" if pred == classes[y] else " (WRONG)")
-            ig = data[m][f"ex{i}_ig"].astype(np.float32)
+            ig = (igmaps[m] if ig_baseline else data[m])[f"ex{i}_ig"].astype(np.float32)
             lim = np.quantile(np.abs(ig[:, :80]), 0.995) or 1.0
             ax = axes[r, 0]
             im_ig = ax.pcolormesh(t_frame, hz, np.clip(ig[:, :80] / lim, -1, 1).T, cmap="RdBu_r", vmin=-1, vmax=1,
@@ -189,9 +194,11 @@ def main():
     p.add_argument("--limit", type=int, default=1000)
     p.add_argument("--classes", default=None, help="only examples of these true classes, e.g. S,SH,T,IY")
     p.add_argument("--per-class", type=int, default=None, help="at most this many examples per class")
+    p.add_argument("--ig-baseline", default=None, choices=["zero", "silence", "blur"],
+                   help="draw IG from <model>_ig_<baseline>.npz (analysis.attribution --ig-baseline)")
     args = p.parse_args()
     examples(args.task, args.frontend, args.att, args.out, args.models.split(","), args.limit,
-             set(args.classes.split(",")) if args.classes else None, args.per_class)
+             set(args.classes.split(",")) if args.classes else None, args.per_class, ig_baseline=args.ig_baseline)
 
 
 if __name__ == "__main__":

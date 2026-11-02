@@ -2,8 +2,10 @@
 
 Seed 0, the Phase 1 models ([PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md)), analysed 2026-11-02. Code:
 `analysis/` (attribution, confusion, figures, summary, rank_plot). Summaries:
-`analysis/results/phase2/attribution.json`, `analysis/results/phase2/confusion.json`. Figures: `analysis/results/phase2/figures/`;
-the full set of example figures (88 files) is in `~/SAL_Project/runs/attribution/figures/`.
+`analysis/results/phase2/` holds `attribution.json` (zero-baseline IG, Grad-CAM, occlusion),
+`attribution_baselines.json` (IG from the silence and blur baselines, every item), `confusion.json`
+and `speaker_pause_test.json`; figures are in `analysis/results/phase2/figures/`. The full set of
+example figures (86 files) is in `~/SAL_Project/runs/attribution/figures/examples/`.
 
 ## Summary
 
@@ -13,32 +15,40 @@ the full set of example figures (88 files) is in `~/SAL_Project/runs/attribution
   - **Full rank** fixes place (54% of its errors keep it, chance 35%). Its remaining errors are
     mostly voicing pairs (D/T, Z/S): only 53% of them keep voicing, about chance.
   - **Vowels** are the hardest manner class at every rank. Stops gain most from rank.
-- **Inside a phone, every model reads the textbook cues.**
-  - Vowels: F1/F2 (300-1500 Hz).
-  - Sibilants: frication (39-44% of the segment's attribution above 4 kHz, where 25% of the mel
-    bins are).
-  - Nasals and glides: about 300 Hz.
-  - Stops: broadband burst plus closure. Full rank adds weight below 200 Hz, the voice bar.
+- **Inside a phone, every model reads the textbook cues** (every sampled segment, under both the
+  silence and the blur baseline):
+  - Vowels: F1/F2 (300-1500 Hz). The attribution follows the vowel's own spectrum more closely the
+    more the encoder trains: correlation .64 for head only, .69 for LoRA, .86 for full rank.
+  - Sibilants: frication. 33-39% of the segment's attribution is above 4 kHz, where 25% of the mel
+    bins are.
+  - Nasals: the murmur below 500 Hz (.23-.32 of the attribution against .20 of the bins).
+  - Stops: broadband burst plus closure.
 
-  What rank changes is where in time the models look, not which frequencies.
-- **More trainable rank means more focus on the segment and less on silence.**
-  - Per-frame attribution inside the target phone is 4.5-6x the utterance average for head
-    only, 6-8x for LoRA, 9x for full rank.
-  - Full rank moves weight from far context to the ±150 ms around the phone.
+  Rank changes how much of the input the models use and how cleanly, not which frequencies.
+- **Training moves attribution onto the phone's immediate context and off silence.**
+  - Every model concentrates on the target phone (8-13x the utterance average per frame).
+  - LoRA and full rank also weight the 50 ms either side about twice as much as head only does
+    (7x against 3.6x), and lean less on context beyond 300 ms (.52-.54 of |IG| against .63-.65).
+  - Rank beyond r8 changes little. The rank trend in the first (zero-baseline) analysis was mostly
+    that baseline's artifact.
   - Removing the phone's own frames, or everything except them, both drop accuracy to 7-30%. So
     every model uses the segment and its context together.
-- **Emotion: head only and LoRA also use silence.** On CREMA-D's leading and trailing silence,
-  head only puts attribution in proportion to duration (55% of it), LoRA slightly less, and full
-  rank only a third of that.
+- **Emotion: the less the encoder trains, the more the model uses silence.** Relative to their
+  duration, CREMA-D's leading and trailing silences get .58-.61 of a proportional share of the
+  attribution from head only, .42-.47 from LoRA and .26-.30 from full rank (blur baseline, all
+  820 clips).
 - **Intonation is read from pitch, at the phrase end.** For every model, removing the two pitch
   channels drops accuracy to chance (.33), and so does removing the final 300 ms (the label window).
-  Removing the first 300 ms changes nothing. Full rank puts 66-69% of its attribution in the final
-  300 ms; LoRA 32-38%; head only 15%.
-- **Speaker ID uses the lowest and highest bands, and pauses.**
+  Removing the first 300 ms changes nothing. The final 300 ms holds .47-.49 of full rank's
+  attribution, .33-.40 of LoRA's and .13 of head only's (blur baseline).
+- **Speaker ID uses the lowest and highest bands; pauses are not why some speakers fail.**
   - Masking 42-279 Hz or 5.7-7.7 kHz costs head only .32 and .27 accuracy, LoRA r8 .15 and .09.
     Larger ranks spread the evidence and no single band matters much.
-  - Every model draws on low-energy frames 1.1-1.7x more than their duration implies. That points
-    to recording-channel cues, which fits the 10% of speakers with zero recall on an unseen chapter.
+  - Pauses alone identify the speaker 6-10% of the time (fbank full rank 23%; chance 0.5%), but
+    cutting them out of the held-out chapters costs no more than cutting the same amount of speech
+    (within .01 for every model but patch head only). The 19-42 speakers each model never
+    recognises on the unseen chapter stay unrecognised without pauses. The channel hypothesis is not
+    supported: their failure is in the speech.
 
 ## F1 against rank
 
@@ -125,7 +135,7 @@ r256, full rank, base condition) explain their *predicted* class on test items:
 
 Three established methods:
 - **Integrated Gradients** (Sundararajan et al., 2017) on the normalised log-mel input and the pitch
-  channels, with the training-mean frame as baseline and 64 steps.
+  channels, 64 steps, from three baselines (see below).
 - **Grad-CAM** (Selvaraju et al., 2017) at the front end's last time x frequency layer.
 - **Occlusion** (Zeiler and Fergus, 2014): mel bands, the pitch channels, the phone segment, its
   context, and the first or final 300 ms are set to the mean.
@@ -133,15 +143,46 @@ Three established methods:
 Every model was rebuilt from W0 and `best.pt` and rescored on its whole test split; all 40 match
 their saved test macro-F1 within 0.0024.
 
+**Integrated Gradients baselines.** IG attributes the change in the score from a baseline input to
+the real one, so the baseline decides what counts as evidence. Three baselines were run on the same
+items:
+- **zero**: the all-zero input, i.e. the training-mean frame everywhere. This was the first
+  analysis.
+- **silence**: every frame is the mean of the item's own quietest 10% of frames, with the pitch
+  channels unvoiced. It asks what each cell adds over this recording's background, so pauses get
+  almost no attribution by construction.
+- **blur**: the input smoothed with a Gaussian of 100 ms x 8 mel bins (Sturmfels et al., 2020). It
+  asks what the fine structure adds (formants, harmonics, bursts, pitch movements) over the slow
+  energy envelope.
+
+The zero baseline is degenerate for this encoder. W0 has zero biases, so near the zero input every
+LayerNorm sees an almost-zero vector and switches on abruptly, and the attributions of head only and
+LoRA do not add up to the change in score. Completeness gap |sum IG - (f(x) - f(baseline))| /
+|f(x) - f(baseline)|, median per model:
+
+| Task | Zero: head and LoRA | Zero: full rank | Silence: head and LoRA | Silence: full rank | Blur: head and LoRA | Blur: full rank |
+|---|---|---|---|---|---|---|
+| Phoneme | .12-.28 | .007-.046 | .000-.004 | .000-.002 | .000-.002 | .000-.001 |
+| Intonation | .20-1.25 | .07-.14 | .000-.005 | .07-.10 | .000-.002 | .07-.09 |
+| Emotion | .21-.48 | .23-.25 | .000-.002 | .23 | .000-.001 | .06-.11 |
+| Speaker ID | .18-.30 | .06 | .000-.001 | .01-.03 | .000 | .01-.03 |
+
+With silence or blur, IG is complete for head only and LoRA. Full rank keeps a moderate gap on
+emotion and intonation under every baseline (its function bends sharply along the path; more steps
+would be needed). Per item, the attribution profiles over channels agree between baselines (median
+Pearson .71-.98, except patch phoneme and patch speaker ID, .45-.83). Unless noted, the numbers below
+use the blur baseline over every sampled item.
+
 **Reading the example figures.** One figure per example item, two columns on one time axis. Each
 column starts with the waveform and a spectrogram (4 ms window, 0-8 kHz), with nothing drawn on
 either; the target phone and its time span are in the title. Below them, one row per model (head
 only, LoRA r8, r64, r256, full rank), on the spectrogram's frequency axis, so a row reads across both
 methods:
 
-- **Left column, Integrated Gradients**, signed. Each cell is one 10 ms frame x one mel bin of the
-  model's input. Red means that cell raised the model's score for the class it predicted (relative to
-  the average-speech baseline); blue means it lowered it; white means it did not matter. The palette
+- **Left column, Integrated Gradients** from the blur baseline, signed. Each cell is one 10 ms frame x
+  one mel bin of the model's input. Red means that cell raised the model's score for the class it
+  predicted (relative to a blurred copy of the input); blue means it lowered it; white means it did
+  not matter. The palette
   is diverging (red-white-blue) because the quantity has a sign.
 - **Right column, Grad-CAM**. It weights the front end's last time-frequency feature maps by their
   average gradient for the predicted class and keeps the positive part, so it is never negative. The
@@ -151,22 +192,27 @@ methods:
 Each model row is scaled to its own maximum (IG: its 99.5th percentile of |IG|). Rows show where a
 model looks, not how strongly one model relies on the input compared with another.
 
-Every example is an item that all five models classify correctly, chosen from the saved per-item
+Every example is an item that all the models classify correctly, chosen from the saved per-item
 predictions of all ten models, fbank and patch (24-52% of the sampled items qualify, depending on the task); fbank and patch figures show the same items. Each title gives the
 correct label and the predicted label, and each row repeats its model's prediction. The maps
 explain correct decisions only.
 
 ### Phoneme
 
-**Where in time** (share of |IG| / density relative to an even spread; fbank; patch is similar):
+**Where in time.** Per-frame density of |IG| relative to an even spread over the utterance, and the
+share beyond 300 ms; blur baseline, all 1,558 segments, fbank / patch:
 
-| Model | Inside the phone | 1-5 frames (<= 50 ms) | 6-15 (<= 150 ms) | 16-30 (<= 300 ms) | > 300 ms |
-|---|---|---|---|---|---|
-| head only | .08 / 6.1x | .04 / 2.5x | .06 / 1.6x | .08 / 1.6x | .73 / 0.8x |
-| LoRA r8 | .09 / 6.7x | .07 / 3.9x | .06 / 1.7x | .06 / 1.2x | .71 / 0.8x |
-| LoRA r64 | .11 / 7.5x | .08 / 4.8x | .07 / 2.0x | .06 / 1.2x | .68 / 0.8x |
-| LoRA r256 | .11 / 7.7x | .09 / 5.0x | .07 / 2.1x | .06 / 1.2x | .67 / 0.8x |
-| full rank | .14 / 9.2x | .11 / 6.6x | .12 / 3.4x | .10 / 2.0x | .53 / 0.6x |
+| Model | Inside the phone | 1-5 frames (<= 50 ms) | 6-15 (<= 150 ms) | Share > 300 ms away |
+|---|---|---|---|---|
+| head only | 9.7x / 7.9x | 3.7x / 3.5x | 2.1x / 2.2x | .63 / .65 |
+| LoRA r8 | 12.5x / 13.0x | 7.3x / 7.3x | 2.8x / 2.6x | .54 / .54 |
+| LoRA r64 | 11.6x / 12.1x | 7.4x / 7.3x | 3.0x / 2.8x | .54 / .54 |
+| LoRA r256 | 11.6x / 12.1x | 7.5x / 7.4x | 3.1x / 2.9x | .54 / .54 |
+| full rank | 9.7x / 10.1x | 7.0x / 6.9x | 3.6x / 3.4x | .52 / .53 |
+
+The silence baseline gives the same picture: 10-11x inside the phone for every model, .56-.61 beyond
+300 ms for head only and LoRA, and .50 for full rank. The zero baseline had shown a rank trend inside
+the phone (head only 6.1x, LoRA 6.7-7.7x, full rank 9.2x), which these baselines do not confirm.
 
 **Occlusion of the segment and its context.** Accuracy on the sampled items:
 
@@ -180,23 +226,35 @@ explain correct decisions only.
 Full rank names the right phone from its context alone a quarter of the time (chance about 3%):
 coarticulation and phonotactics.
 
-**Where in frequency, inside the phone.** Share of the segment's |IG| (±2 frames) per region, from
-the stored example maps (3 per phone), fbank. Mel bins per region are .20 / .14 / .19 / .22 / .25.
+**Where in frequency, inside the phone.** Share of the segment's |IG| (±2 frames) per region, every
+sampled segment, blur baseline, fbank. Mel bins per region are .20 / .14 / .19 / .22 / .25. The last
+column correlates the attribution profile with the segment's own spectrum (its mean normalised
+log-mel).
 
 | Group (n) | Model | < 500 Hz | 0.5-1 k | 1-2 k | 2-4 k | 4-8 k | Correlation with the segment's spectrum |
 |---|---|---|---|---|---|---|---|
-| vowel (45) | head only | .20 | .18 | .22 | .21 | .19 | .53 |
-| | LoRA r8 | .21 | .19 | .22 | .20 | .18 | .59 |
-| | full rank | .21 | .19 | .25 | .20 | .15 | .80 |
-| sibilant (12) | head only | .15 | .09 | .09 | .22 | .44 | .69 |
-| | LoRA r8 | .17 | .10 | .11 | .22 | .40 | .68 |
-| | full rank | .16 | .08 | .11 | .24 | .41 | .78 |
-| nasal (9) | head only | .23 | .12 | .15 | .24 | .26 | .14 |
-| | full rank | .22 | .14 | .17 | .25 | .23 | .32 |
-| stop (18) | head only | .22 | .12 | .18 | .23 | .25 | .03 |
-| | full rank | .25 | .12 | .18 | .23 | .23 | .20 |
+| vowel (600) | head only | .20 | .20 | .23 | .20 | .17 | .64 |
+| | LoRA r8 | .20 | .20 | .23 | .20 | .16 | .69 |
+| | LoRA r256 | .20 | .20 | .24 | .20 | .15 | .69 |
+| | full rank | .21 | .19 | .26 | .21 | .13 | .86 |
+| sibilant (158) | head only | .18 | .10 | .12 | .22 | .38 | .60 |
+| | LoRA r8 | .20 | .12 | .13 | .20 | .35 | .47 |
+| | full rank | .20 | .10 | .13 | .21 | .36 | .61 |
+| nasal (120) | head only | .24 | .13 | .18 | .25 | .20 | .36 |
+| | full rank | .24 | .16 | .19 | .25 | .16 | .57 |
+| stop (240) | head only | .20 | .14 | .19 | .24 | .22 | -.20 |
+| | full rank | .24 | .13 | .19 | .22 | .21 | -.18 |
 
-![phoneme segment spectra](analysis/results/phase2/figures/phoneme_segment_spectra_fbank.png)
+The silence baseline puts more weight where the segment has energy (sibilants .33-.39 above 4 kHz,
+nasals .27-.32 below 500 Hz; correlation with the segment's spectrum .61-.85 for vowels, sibilants
+and nasals), with the same ordering of models. Stops are the exception under both baselines: their segment spectrum is mostly closure,
+and the attribution is broadband (the burst), so the correlation is near zero or negative. Patch is
+the same within .02.
+
+![phoneme segment spectra, both baselines](analysis/results/phase2/figures/phoneme_segment_spectra_baselines_fbank.png)
+
+The first analysis drew these profiles from the stored example maps only (3 per phone, zero
+baseline): `phoneme_segment_spectra_fbank.png`.
 
 Example: /s/ (6.98-7.13 s), zoomed to the phone +-0.4 s. In both methods every model's evidence
 sits on the frication noise at 4-8 kHz. Grad-CAM shows it as one blob for the LoRA models; full
@@ -216,10 +274,13 @@ utterance for /s/ (`..._S_full.png`).
 
 | Model (fbank) | Accuracy | Pitch removed | Mel removed | Final 300 ms removed | First 300 ms removed | IG share in final 300 ms (density) | IG on pitch channels |
 |---|---|---|---|---|---|---|---|
-| head only | .60 | .33 | .36 | .42 | .56 | .16 (1.0x) | .16 |
-| LoRA r8 | .94 | .33 | .77 | .35 | .93 | .36 (2.9x) | .24 |
-| LoRA r256 | .94 | .33 | .78 | .37 | .93 | .38 (3.0x) | .24 |
-| full rank | .93 | .33 | .93 | .33 | .93 | .69 (5.9x) | .72 |
+| head only | .60 | .33 | .36 | .42 | .56 | .13 (0.8x) | .13 |
+| LoRA r8 | .94 | .33 | .77 | .35 | .93 | .39 (3.1x) | .27 |
+| LoRA r256 | .94 | .33 | .78 | .37 | .93 | .39 (3.1x) | .28 |
+| full rank | .93 | .33 | .93 | .33 | .93 | .49 (4.1x) | .66 |
+
+(occlusion: accuracy after removing a part of the input; IG: blur baseline, all 600 phrases. The zero
+baseline gave .15 / .36-.37 / .69 in the final 300 ms and .16 / .24 / .72 on pitch.)
 
 Patch is the same pattern; its LoRA models lose almost nothing without mel (.91-.93). The trained
 models read the pitch contour inside the window the labels were computed from. Full rank ignores the
@@ -230,17 +291,20 @@ of the fbank items.
 
 ### Emotion
 
-| Model (fbank) | Accuracy | Pitch removed | Mel removed | IG on pitch channels | IG on low-energy frames / their share |
+| Model (fbank) | Accuracy | Pitch removed | Mel removed | IG on pitch channels | IG on low-energy frames, relative to their share of frames |
 |---|---|---|---|---|---|
-| head only | .54 | .39 | .22 | .16 | .58 / .55 (1.05x) |
-| LoRA r8 | .60 | .38 | .29 | .21 | .47 / .55 (0.85x) |
-| LoRA r256 | .61 | .40 | .28 | .22 | .47 / .55 (0.84x) |
-| full rank | .62 | .54 | .25 | .14 | .19 / .55 (0.34x) |
+| head only | .54 | .39 | .22 | .16 | .61 (patch .58) |
+| LoRA r8 | .60 | .38 | .29 | .20 | .45 (.46) |
+| LoRA r256 | .61 | .40 | .28 | .22 | .44 (.44) |
+| full rank | .62 | .54 | .25 | .10 | .26 (.30) |
+
+(IG: blur baseline, all 820 clips; low-energy frames are those in the bottom quarter of the clip's
+own energy range, 45% of the frames on average.)
 
 The spectrum carries most of the evidence and pitch adds to it. No single 10-bin band matters,
-because the evidence is spread across bands. In time, head only spreads over the whole clip,
-silence included. LoRA puts more on the speech in the middle of the clip. Full rank puts 0.81 of
-its attribution on the middle 60% of the clip and 0.07 on the first and last tenths.
+because the evidence is spread across bands. In time, head only spreads more over the whole clip
+(.75 of its attribution on the middle 60%, .10 on the first and last tenths). Full rank concentrates
+on the speech in the middle (.85 and .03).
 
 ![anger](analysis/results/phase2/figures/examples/emotion_fbank_item0000_ANG.png)
 
@@ -257,43 +321,73 @@ Accuracy lost when one mel band is set to the mean (fbank):
 
 Full rank's IG has the same U shape: .26 below 500 Hz and .26 in 4-8 kHz, against .21 and .23 for
 head only. Evidence sits where F0 and nasal resonances (low band) and fine vocal-tract and fricative
-detail (high band) are, which are classic speaker cues. On the example maps every model gives
-low-energy frames 1.1-1.7x their duration share, so pauses carry information. That is consistent
-with recording-session cues and with some speakers failing entirely on an unseen chapter.
+detail (high band) are, which are classic speaker cues. Over all 836 utterances (blur baseline),
+low-energy frames get at most their duration share of the attribution (.72-.97 of it), not more. The
+1.1-1.7x seen on the 12 stored examples does not hold.
+
+**Do the models identify speakers from pauses (the recording channel)?** The test set is one held-out
+chapter (recording session) per speaker, and every model fails on some speakers entirely. If the
+models leaned on channel cues in pauses learned from the training chapters, those cues would mislead
+them on a new session. Every test utterance was scored four ways (`analysis/pause_test.py`):
+- as is;
+- with its pauses cut out (frames no MFA phone covers, 17.5% of the frames on average);
+- with the same number of frames cut out of the speech instead, in random 200 ms blocks (a duration
+  control);
+- with pauses only (4,157 of 4,180 utterances have at least 300 ms of pause).
+
+| Model | As is | Pauses removed | Same amount of speech removed | Pauses only |
+|---|---|---|---|---|
+| head only (fbank / patch) | .565 / .766 | .557 / .729 | .551 / .756 | .064 / .076 |
+| LoRA r8 | .791 / .793 | .783 / .797 | .787 / .788 | .083 / .078 |
+| LoRA r64 | .809 / .811 | .815 / .812 | .801 / .806 | .101 / .075 |
+| LoRA r256 | .827 / .821 | .828 / .820 | .819 / .816 | .105 / .085 |
+| full rank | .821 / .822 | .811 / .818 | .821 / .821 | .226 / .093 |
+
+(accuracy on 4,180 test utterances; chance .005; all 8 ranks are in `speaker_pause_test.json`)
+
+- **Pauses carry some identity.** With nothing but pauses, models name the speaker 13-22x more often
+  than chance, and fbank full rank 47x.
+- **The models do not depend on it.** Removing pauses changes accuracy by -.010 to +.006, about the same as
+  removing the same amount of speech (.000 to -.014). The exception is patch head only (-.037 against
+  -.010), the one model that leans on pauses.
+- **Pauses do not explain the failures.** The speakers a model never recognises on the held-out chapter
+  (19-42 per model) score at most .02 recall with pauses removed, at most .006 with speech removed
+  instead, and at most .04 on pauses alone. Their failure lies in the speech of the new session, not
+  in misleading pause cues.
+
+![speaker pause test](analysis/results/phase2/figures/speaker_pause_test.png)
 
 ### Checks and caveats
 
 - **Verification.** Rebuilt models reproduce the saved test macro-F1 (largest difference .0024).
 - **An unseen bin carries no attribution.** IG on mel bin 79, which the fbank front end never reads
   (README), is 0.0000 for every fbank model. Patch, which does read it, gives it .01-.05.
-- **Integrated Gradients completeness gap.** The gap |sum IG - (f(x) - f(0))| / |f(x) - f(0)|
-  differs by model:
-  - full rank: median .007-.25;
-  - head only and LoRA: .12-1.25.
-
-  The cause is the baseline. With W0's zero biases, the all-mean input gives LayerNorm an almost-zero
-  vector. Along the path, its output switches on within alpha of about 1e-3, faster than any uniform
-  grid resolves; 256 steps or Gauss-Legendre nodes do not close the gap (`analysis/attribution.py`,
-  `quadrature`).
-
-  The attribution maps barely move between integration rules (profile correlation of at least .97
-  across 6 rules on the test items), but sums over all frames lean towards |input| for those models:
-  their whole-utterance spectra are close to uniform per mel bin. So:
-  - spectral claims above use segment-restricted profiles and occlusion, which is causal;
-  - temporal claims are backed by occlusion of the segment, its context and the final 300 ms.
+- **Integrated Gradients completeness.** With the zero baseline the attributions of head only and
+  LoRA did not add up to the change in score (gap .12-1.25): that baseline drives the zero-bias W0's
+  LayerNorms into a near-zero regime, and more steps or Gauss-Legendre nodes do not help
+  (`analysis/attribution.py`, `quadrature`). The silence and blur baselines bring the gap to at most
+  .005 for those models. Full rank keeps .01-.23 on intonation, emotion and speaker ID under every
+  baseline (phoneme: at most .002). The zero-baseline whole-utterance spectra (`attribution.json`, `*_spectrum.png`) lean
+  towards |input| and are close to uniform per mel bin; use the baseline comparison instead.
+- **Baselines answer different questions.** The silence baseline gives pauses almost no attribution by
+  construction, so the low-energy measures use the blur baseline. The blur baseline keeps the slow
+  envelope, so slow cues (a gradual pitch movement) get less than under silence; the ordering of
+  models is the same under both.
 - **Methods agree only partly.** Grad-CAM at the front end resolves only 19 (fbank) or 9 (patch)
   frequency rows and sees no pitch. For patch it is the least reliable: that front end is one linear
   map of 16-bin patches with no nonlinearity, and in the examples its Grad-CAM often marks silence where
   IG marks the phone (e.g. the /t/ burst). Its spectral profiles correlate weakly with IG (median Spearman
   .23, range -.04 to .89). IG and occlusion band profiles agree well for fbank phoneme LoRA r64 and
   above and full rank (.79-.86) and for fbank full-rank speaker ID (.90), and poorly elsewhere.
-- **Small samples where noted.** Segment spectra and the low-energy shares come from the stored
-  example maps: 117 phoneme, 18 emotion, 9 intonation and 12 speaker items per model. One seed.
+- **Samples.** The baseline comparison covers every sampled item (phoneme 1,558, intonation 600,
+  emotion 820, speaker ID 836 per model). The example figures show 24 items per front end, chosen so
+  that every model is correct. One seed throughout.
 
 ## Next
 
-- Re-run IG with a non-degenerate baseline (blurred input or a silence frame), and store
-  segment-restricted profiles for every item rather than the examples only.
-- Test the speaker-ID channel hypothesis: score held-out chapters with pauses removed.
+- Done 2026-11-02: IG from silence and blur baselines with per-item segment profiles (above), and
+  the speaker-ID pause test (above).
+- More IG steps (or a finer path near the input) for the full-rank emotion and intonation models,
+  whose completeness gap stays at .06-.23.
 - Run the like-for-like comparison: pre-trained encoders (WavLM Base+ 95M, WavLM Large 317M) through
   this pipeline and these attribution tools.

@@ -291,11 +291,134 @@ def figures(res, out):
         plt.close(fig)
 
 
+BASELINES = ("zero", "silence", "blur")
+TEMPORAL_NAMES = {"segment": ["inside", "1-5", "6-15", "16-30", ">30"],
+                  "utterance": [f"tenth{k + 1}" for k in range(10)] + ["final_300ms"]}
+
+
+def load_ig(att, task, frontend, model, baseline):
+    """Per-item IG outputs for one baseline: <model>.npz for zero, <model>_ig_<baseline>.npz otherwise."""
+    d = Path(att) / task / encoder_dir("d1024_L4", frontend)
+    f = d / (f"{model}.npz" if baseline == "zero" else f"{model}_ig_{baseline}.npz")
+    return np.load(f) if f.exists() else None
+
+
+def baselines(att):
+    """Compare the IG baselines (zero, silence, blur) over every sampled item: completeness gaps, temporal
+    concentration, pitch share, low-energy share (all items; zero baseline only for the stored examples),
+    and for phoneme the segment-restricted spectra per articulatory group with their correlation to the
+    segment's own spectrum. Agreement: Pearson correlation of the per-item channel profiles between
+    baselines (median over items)."""
+    hz = np.array(mel_centres_hz())
+    region_of = np.digitize(hz, [r[1] for r in REGIONS[:-1]])
+    out = {}
+    for task in TASKS:
+        kind = TASKS[task][0]
+        for fe in ("fbank", "patch"):
+            for m in MODELS:
+                zs = {b: load_ig(att, task, fe, m, b) for b in BASELINES}
+                if any(z is None for z in zs.values()):
+                    continue
+                classes = json.loads((Path(att) / task / encoder_dir("d1024_L4", fe) / f"{m}.json").read_text())["classes"]
+                groups, order = group_of(task, classes)
+                rec = {}
+                for b, z in zs.items():
+                    tm = z["ig_time"].astype(float)
+                    mass, frames = tm[..., 0], tm[..., 1]
+                    total = frames.sum(1, keepdims=True) if kind == "segment" else frames[:, :10].sum(1, keepdims=True)
+                    dens = np.divide(mass, frames / total, out=np.full_like(mass, np.nan), where=frames > 0)
+                    r = {"gap_median": float(np.median(z["gap"])), "gap_p90": float(np.quantile(z["gap"], 0.9)),
+                         "temporal": {n: {"share": round(float(mass[:, k].mean()), 4),
+                                          "density": round(float(np.nanmean(dens[:, k])), 3)}
+                                      for k, n in enumerate(TEMPORAL_NAMES[kind])}}
+                    bands = z["ig_bands"].astype(float)
+                    if TASKS[task][1]:
+                        r["pitch_share"] = float(bands[:, 80:].sum(1).mean())
+                    if "low_energy" in z.files:
+                        le = z["low_energy"].astype(float)
+                        r["low_energy"] = {"ig_share": float(le[:, 0].mean()), "frame_share": float(le[:, 1].mean()),
+                                           "ratio": float(le[:, 0].mean() / max(le[:, 1].mean(), 1e-9))}
+                    if kind == "segment" and "seg_bands" in z.files:
+                        sb, si = z["seg_bands"].astype(float)[:, :80], z["seg_input"].astype(float)
+                        sb = sb / np.maximum(sb.sum(1, keepdims=True), 1e-12)
+                        g_arr = np.array([MANNER[classes[y]] for y in z["labels"]])
+                        sib = np.isin([classes[y] for y in z["labels"]], ["S", "Z", "SH", "ZH"])
+                        sel = {g: g_arr == g for g in order} | {"sibilant": sib}
+                        r["segment_spectra"] = {
+                            g: {"n": int(v.sum()), "spectrum": sb[v].mean(0).round(5).tolist(),
+                                "regions": {f"{a_}-{b_}": float(sb[v][:, region_of == k].sum(1).mean())
+                                            for k, (a_, b_) in enumerate(REGIONS)},
+                                "corr_with_input": float(np.corrcoef(sb[v].mean(0), si[v].mean(0))[0, 1])}
+                            for g, v in sel.items() if v.any()}
+                    rec[b] = r
+                prof = {b: zs[b]["ig_bands"].astype(float) for b in BASELINES}
+                rec["agreement"] = {f"{a_}~{b_}": float(np.median([np.corrcoef(x, y)[0, 1]
+                                                                    for x, y in zip(prof[a_], prof[b_])]))
+                                    for a_, b_ in (("zero", "silence"), ("zero", "blur"), ("silence", "blur"))}
+                out[f"{task}/{fe}/{m}"] = rec
+    return out
+
+
+def baseline_figures(res, out):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    hz = np.array(mel_centres_hz())
+    out.mkdir(parents=True, exist_ok=True)
+    groups = ["vowel", "stop", "fricative", "sibilant", "nasal", "liquid", "glide"]
+    for fe in ("fbank", "patch"):
+        fig, axes = plt.subplots(len(BASELINES) - 1, len(groups), figsize=(24, 6.5), sharex=True, constrained_layout=True)
+        for row, b in enumerate(("silence", "blur")):
+            for col, g in enumerate(groups):
+                ax = axes[row, col]
+                for m in MODELS:
+                    r = res.get(f"phoneme/{fe}/{m}", {}).get(b, {}).get("segment_spectra", {}).get(g)
+                    if r:
+                        ax.plot(hz, r["spectrum"], color=COLOURS[m], lw=1.1, label=LABEL[m])
+                ax.set_xscale("log")
+                if row == 0:
+                    n = res.get(f"phoneme/{fe}/full", {}).get(b, {}).get("segment_spectra", {}).get(g, {}).get("n")
+                    ax.set_title(f"{g} (n = {n})", fontsize=9)
+                if col == 0:
+                    ax.set_ylabel(f"IG from {b}\nshare of |IG| in the segment", fontsize=8)
+                if row == 1:
+                    ax.set_xlabel("Hz")
+        axes[0, 0].legend(fontsize=7)
+        fig.suptitle(f"phoneme ({fe}): frequency profile of |IG| inside the target phone (+-2 frames), every sampled "
+                     "segment, two non-zero baselines", fontsize=10)
+        fig.savefig(out / f"phoneme_segment_spectra_baselines_{fe}.png", dpi=120)
+        plt.close(fig)
+    fig, axes = plt.subplots(1, 4, figsize=(20, 4), constrained_layout=True)
+    for ax, task in zip(axes, TASKS):
+        x = np.arange(len(MODELS))
+        for k, (fe, b, hatch) in enumerate([("fbank", "silence", ""), ("fbank", "blur", "//"),
+                                             ("patch", "silence", ""), ("patch", "blur", "//")]):
+            v = [res.get(f"{task}/{fe}/{m}", {}).get(b, {}).get("low_energy", {}).get("ratio", np.nan) for m in MODELS]
+            ax.bar(x + (k - 1.5) * 0.2, v, 0.2, color="#3b7dd8" if fe == "fbank" else "#d9822b", hatch=hatch,
+                   edgecolor="white", label=f"{fe}, IG from {b}")
+        ax.axhline(1, color="#555", lw=0.8, ls="--")
+        ax.set_xticks(x, [LABEL[m] for m in MODELS], fontsize=8, rotation=20)
+        ax.set_title(f"{task}: |IG| on low-energy frames / their share of frames", fontsize=9)
+    axes[0].legend(fontsize=7)
+    fig.savefig(out / "low_energy_ratio_baselines.png", dpi=120)
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--att", default=str(ROOT / "runs" / "attribution"))
     p.add_argument("--out", default=str(ROOT / "analysis" / "results" / "phase2"))
+    p.add_argument("--baselines", action="store_true",
+                   help="only compare the IG baselines (zero, silence, blur) -> attribution_baselines.json")
     args = p.parse_args()
+    if args.baselines:
+        res = baselines(args.att)
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "attribution_baselines.json").write_text(json.dumps(res, indent=1))
+        baseline_figures(res, out / "figures")
+        print(f"wrote {out / 'attribution_baselines.json'} ({len(res)} models)")
+        return
     res = summarise(args.att)
     res["phoneme_segment_spectra"] = segment_spectra(args.att)
     res["low_energy"] = energy_split(args.att)
