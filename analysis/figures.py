@@ -2,24 +2,24 @@
 
     python -m analysis.figures examples phoneme --frontend fbank --classes S,T,IY --per-class 1
 
-For each example item, two figures with the same layout and one shared time axis, one per
-attribution method, so models are compared under one method and one colour scale:
+One figure per example item, two columns on one shared time axis:
 
-  1. the waveform (nothing drawn on it);
-  2. a spectrogram, 4 ms Hamming window (1 ms hop), 0-8 kHz, nothing drawn on it;
-  3. one row per model (head only, LoRA r8, r64, r256, full rank), on the same Hz axis:
-     *_ig.png       Integrated Gradients for the predicted class, signed. Red: that 10 ms x mel-bin
-                    cell of the input raised the predicted class's score (relative to the mean-speech
-                    baseline); blue: lowered it. Each row is scaled to its own 99.5th percentile of |IG|.
-                    Tasks with pitch input also report the share of |IG| on the two pitch channels.
-     *_gradcam.png  Grad-CAM for the predicted class: the front end's last time x frequency feature
-                    maps (40 ms x 19 rows for fbank, x 9 patches for patch) weighted by their mean
-                    gradient, positive part only, mapped back to input frames and mel bins. Non-negative,
-                    coarser than IG, and blind to the pitch channels. Each row scaled to its own maximum.
+    left column:  Integrated Gradients            right column: Grad-CAM
+    waveform (nothing drawn on it)                 waveform
+    spectrogram, 4 ms window, 0-8 kHz              spectrogram, 4 ms window
+    head only | LoRA r8 | r64 | r256 | full rank   the same five models, same rows
 
-Phoneme items are drawn for the whole utterance (*_full) and for the target phone +-0.4 s (*_zoom); the
-target phone and its time span are in the title. Attribution cells sit at their frame's centre
-(frame k covers samples [160k, 160k + 400)) and their mel bin's centre frequency.
+Integrated Gradients (signed, red-white-blue): each cell is one 10 ms frame x one mel bin of the model's
+input; red raised the predicted class's score (relative to the mean-speech baseline), blue lowered it.
+Each row is scaled to its own 99.5th percentile of |IG|; tasks with pitch input also give the share of
+|IG| on the two pitch channels. Grad-CAM (non-negative, black to bright): the front end's last time x
+frequency feature maps (40 ms x 19 rows for fbank, x 9 patches for patch) weighted by their mean
+gradient for the predicted class, positive part only, mapped back to input frames and mel bins; coarser
+than IG and blind to the pitch channels. Each row is scaled to its own maximum.
+
+Phoneme items are drawn for the whole utterance (*_full.png) and for the target phone +-0.4 s
+(*_zoom.png); the target phone and its time span are in the title. Attribution cells sit at their
+frame's centre (frame k covers samples [160k, 160k + 400)) and their mel bin's centre frequency.
 """
 import argparse
 import io
@@ -89,9 +89,6 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
             chosen.append(i)
             seen[c] = seen.get(c, 0) + 1
     chosen = chosen[:limit]
-    method_title = {
-        "ig": "Integrated Gradients for the predicted class (red: raises its score, blue: lowers it)",
-        "gradcam": "Grad-CAM for the predicted class (front end's last time-frequency layer; non-negative)"}
     for n_done, i in enumerate(chosen):
         utt, start = int(z0["item_utt"][i]), int(z0["item_start"][i])
         n = len(z0[f"ex{i}_feats"])
@@ -106,52 +103,65 @@ def examples(task, frontend, att_dir, out, models, limit, only=None, per_class=N
         if segs[0] >= 0:
             s0, e0 = segs[0] * HOP / SR, segs[1] * HOP / SR
             target = f"; target phone {classes[y]} at {s0:.2f}-{e0:.2f} s"
-        name = f"{task}_{frontend}_item{i:04d}_{classes[y]}"
-        for method in ("ig", "gradcam"):
-            rows = 2 + len(data)
-            fig, axes = plt.subplots(rows, 1, figsize=(12, 1.5 * rows + 0.8), sharex=True, constrained_layout=True,
-                                     gridspec_kw={"height_ratios": [0.9, 1.6] + [1.15] * len(data)})
-            fig.suptitle(f"{task} ({frontend}), {row.utt_id}: true {classes[y]}{target}\n{method_title[method]}",
-                         fontsize=9)
-            ax = axes[0]
+        rows = 2 + len(data)
+        fig = plt.figure(figsize=(21, 1.4 * rows + 1.6), constrained_layout=True)
+        gs = fig.add_gridspec(rows, 2, height_ratios=[0.9, 1.6] + [1.15] * len(data))
+        axes = np.empty((rows, 2), dtype=object)
+        for c in range(2):
+            for r in range(rows):
+                axes[r, c] = fig.add_subplot(gs[r, c], sharex=None if (r == 0 and c == 0) else axes[0, 0])
+        fig.suptitle(f"{task} ({frontend}), {row.utt_id}: true {classes[y]}{target}", fontsize=10)
+        axes[0, 0].set_title("Integrated Gradients for the predicted class (red: raises its score, blue: lowers it)",
+                             fontsize=9)
+        axes[0, 1].set_title("Grad-CAM for the predicted class (front end's last time-frequency layer; non-negative)",
+                             fontsize=9)
+        for c in range(2):
+            ax = axes[0, c]
             ax.plot(t_audio, x, color="#333", lw=0.4)
-            ax.set_ylabel("waveform", fontsize=8)
             ax.set_yticks([])
-            ax = axes[1]
+            ax.set_ylabel("waveform" if c == 0 else "", fontsize=8)
+            ax = axes[1, c]
             ax.pcolormesh(t, f, spec, cmap="Greys", shading="auto", vmin=spec.max() - 70, vmax=spec.max())
             ax.set_ylim(0, 8000)
-            ax.set_ylabel("spectrogram\n4 ms window\nHz", fontsize=8)
-            for ax, m in zip(axes[2:], data):
-                pred = classes[int(data[m]["preds"][i])]
-                label = f"{LABEL[m]}\npredicts {pred}"
-                if method == "ig":
-                    ig = data[m][f"ex{i}_ig"].astype(np.float32)
-                    lim = np.quantile(np.abs(ig[:, :80]), 0.995) or 1.0
-                    im = ax.pcolormesh(t_frame, hz, np.clip(ig[:, :80] / lim, -1, 1).T, cmap="RdBu_r", vmin=-1, vmax=1,
-                                       shading="nearest")
-                    if pitch:
-                        label += f"\npitch {np.abs(ig[:, 80:]).sum() / (np.abs(ig).sum() or 1):.0%} of |IG|"
-                else:
-                    cam = data[m][f"ex{i}_cam"].astype(np.float32)
-                    top = cam.max()
-                    im = ax.pcolormesh(t_frame, hz, (cam / top if top > 0 else cam).T, cmap="magma", vmin=0, vmax=1,
-                                       shading="nearest")
-                    ax.set_facecolor("black")  # above the top mel-bin centre: the same as zero
-                    if top <= 0:
-                        ax.text(0.5, 0.5, "zero everywhere: no positive evidence from the log-mel front end",
-                                transform=ax.transAxes, ha="center", va="center", color="white", fontsize=8)
-                ax.set_ylim(0, 8000)
-                ax.set_ylabel(label + "\nHz", fontsize=7)
-            cbar = fig.colorbar(im, ax=list(axes[2:]), fraction=0.025, pad=0.01)
-            cbar.set_label("IG / row's 99.5th percentile of |IG|" if method == "ig" else "Grad-CAM / row maximum",
-                           fontsize=8)
-            axes[-1].set_xlabel("time (s)")
-            suffix = "_full" if segs[0] >= 0 else ""
-            fig.savefig(out / f"{name}{suffix}_{method}.png", dpi=110)
-            if segs[0] >= 0 and zoom:
-                axes[0].set_xlim(max(0, s0 - zoom), min(t_audio[-1], e0 + zoom))
-                fig.savefig(out / f"{name}_zoom_{method}.png", dpi=110)
-            plt.close(fig)
+            ax.set_ylabel("spectrogram\n4 ms window\nHz" if c == 0 else "Hz", fontsize=8)
+        for r, m in enumerate(data, start=2):
+            pred = classes[int(data[m]["preds"][i])]
+            label = f"{LABEL[m]}\npredicts {pred}"
+            ig = data[m][f"ex{i}_ig"].astype(np.float32)
+            lim = np.quantile(np.abs(ig[:, :80]), 0.995) or 1.0
+            ax = axes[r, 0]
+            im_ig = ax.pcolormesh(t_frame, hz, np.clip(ig[:, :80] / lim, -1, 1).T, cmap="RdBu_r", vmin=-1, vmax=1,
+                                  shading="nearest")
+            if pitch:
+                label += f"\npitch {np.abs(ig[:, 80:]).sum() / (np.abs(ig).sum() or 1):.0%} of |IG|"
+            ax.set_ylim(0, 8000)
+            ax.set_ylabel(label + "\nHz", fontsize=7)
+            cam = data[m][f"ex{i}_cam"].astype(np.float32)
+            top = cam.max()
+            ax = axes[r, 1]
+            im_cam = ax.pcolormesh(t_frame, hz, (cam / top if top > 0 else cam).T, cmap="magma", vmin=0, vmax=1,
+                                   shading="nearest")
+            ax.set_facecolor("black")  # above the top mel-bin centre: the same as zero
+            if top <= 0:
+                ax.text(0.5, 0.5, "zero everywhere: no positive evidence from the log-mel front end",
+                        transform=ax.transAxes, ha="center", va="center", color="white", fontsize=8)
+            ax.set_ylim(0, 8000)
+            ax.set_ylabel(f"{LABEL[m]}\nHz", fontsize=7)
+        for r in range(rows - 1):
+            for c in range(2):
+                axes[r, c].tick_params(labelbottom=False)
+        for c in range(2):
+            axes[-1, c].set_xlabel("time (s)")
+        fig.colorbar(im_ig, ax=list(axes[2:, 0]), location="bottom", fraction=0.02, pad=0.01, aspect=60,
+                     label="Integrated Gradients / row's 99.5th percentile of |IG|")
+        fig.colorbar(im_cam, ax=list(axes[2:, 1]), location="bottom", fraction=0.02, pad=0.01, aspect=60,
+                     label="Grad-CAM / row maximum")
+        name = f"{task}_{frontend}_item{i:04d}_{classes[y]}"
+        fig.savefig(out / f"{name}{'_full' if segs[0] >= 0 else ''}.png", dpi=100)
+        if segs[0] >= 0 and zoom:
+            axes[0, 0].set_xlim(max(0, s0 - zoom), min(t_audio[-1], e0 + zoom))
+            fig.savefig(out / f"{name}_zoom.png", dpi=100)
+        plt.close(fig)
         print(f"wrote {task} {frontend} item {i} ({n_done + 1})", flush=True)
 
 

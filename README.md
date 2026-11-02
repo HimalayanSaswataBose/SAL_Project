@@ -35,7 +35,7 @@ occlusion), confusion-matrix analysis and F1 against rank are in
 ```
 python -m analysis.attribution phoneme --frontend fbank --verify   # GPU; per model: IG, Grad-CAM, occlusion
 python -m analysis.summary          # profiles over items -> analysis/results/phase2/attribution.json + figures
-python -m analysis.figures examples phoneme --classes S,T,IY --per-class 1   # waveform, spectrogram, IG / Grad-CAM rows
+python -m analysis.figures examples phoneme --classes S,T,IY --per-class 1   # waveform, spectrogram; IG and Grad-CAM columns
 python -m analysis.confusion        # phonetic structure of errors -> analysis/results/phase2/confusion.json
 python -m analysis.rank_plot        # test macro-F1 vs log2(rank) per task
 ```
