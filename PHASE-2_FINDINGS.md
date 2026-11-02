@@ -47,8 +47,12 @@ example figures (86 files) is in `~/SAL_Project/runs/attribution/figures/example
   - Pauses alone identify the speaker 6-10% of the time (fbank full rank 23%; chance 0.5%), but
     cutting them out of the held-out chapters costs no more than cutting the same amount of speech
     (within .01 for every model but patch head only). The 19-42 speakers each model never
-    recognises on the unseen chapter stay unrecognised without pauses. The channel hypothesis is not
-    supported: their failure is in the speech.
+    recognises on the unseen chapter stay unrecognised without pauses: their failure is in the speech.
+  - What fails is the recording session. Within known sessions identification is solved (macro-F1
+    1.000 with the earlier same-session dev); per-speaker recall is the same across all 58 runs
+    (correlation .90). The shift of the held-out chapter's long-term spectrum from the training
+    chapters predicts failure (AUC .86): speakers with the smallest shifts average .98 recall, those
+    with the largest .53. Training minutes and chapters do not matter (AUC .42-.49).
 
 ## F1 against rank
 
@@ -356,6 +360,62 @@ them on a new session. Every test utterance was scored four ways (`analysis/paus
   in misleading pause cues.
 
 ![speaker pause test](analysis/results/phase2/figures/speaker_pause_test.png)
+
+**Why speaker ID reaches about .8, and why some speakers fail completely**
+(`analysis/speaker_deep.py stats`, all 58 speaker-ID runs, `speaker_deep.json`)
+
+1. **The ceiling is set by the recording session, not the model.**
+   - With the earlier split, dev came from unseen utterances of the *training* chapters (same
+     sessions). All 48 of those runs scored dev macro-F1 1.000; on the held-out chapter they scored
+     .72-.77. Within a known session, identification is solved; across sessions it is not.
+   - Per-speaker recall barely depends on the model. Across all 58 runs (head only, every LoRA rank and
+     condition, full rank, both front ends), per-speaker recall correlates at .90 (median between runs).
+     135 speakers average at least .95 recall; 9 fail (recall 0) in every run and 24 in at least half.
+     Rank and front end move the total by rescuing borderline speakers; the core fails everywhere.
+   - The failures are systematic. A failing speaker's 20 test utterances mostly go to one wrong speaker
+     (80% median for LoRA r256 and full rank), and most runs pick the same wrong speaker (71% of runs,
+     median), usually of the same sex (79%). To the models, the new session is a different, specific
+     person.
+2. **What predicts failure is how much the session changed.** For each speaker, the held-out chapter
+   was compared with the training chapters: long-term average spectrum (mean normalised log-mel),
+   energy floor (10th percentile of frame energy), spectral tilt, median F0, speaking rate (MFA).
+   Speakers failing in at least half the runs, against the rest:
+
+   | Measure | AUC (failing higher) | Median, failing | Median, others | Spearman with mean recall |
+   |---|---|---|---|---|
+   | Long-term spectrum shift | .86 | .31 | .13 | -.60 |
+   | Energy-floor shift | .82 | .49 | .13 | -.44 |
+   | Spectral-tilt shift | .81 | .28 | .09 | -.37 |
+   | F0 shift (semitones) | .75 | 1.1 | 0.6 | -.27 |
+   | Speaking-rate change | .55 | | | -.07 |
+   | Training chapters | .49 | | | .10 |
+   | Training minutes | .42 | | | .05 |
+
+   | Long-term spectrum shift, quartile | Mean recall | Failing speakers |
+   |---|---|---|
+   | Q1 (.03-.10) | .98 | 0 / 53 |
+   | Q2 (.10-.15) | .95 | 2 / 52 |
+   | Q3 (.15-.22) | .76 | 5 / 52 |
+   | Q4 (.22-1.08) | .53 | 17 / 52 |
+
+   The amount of training speech does not matter; how different the new recording is does. Test
+   chapters from a book the speaker also read in training (the same LibriVox project, probably the same
+   setup) shift less (.13 against .19) and score higher (.86 against .71 mean recall); only 42% of
+   failing speakers have such a chapter, against 69% of the others.
+3. **The models follow the long-term spectrum.** A classifier with no model at all, giving each test
+   utterance to the speaker whose training-session average spectrum is nearest, scores .41 (85x
+   chance). Its per-speaker recall correlates .70 with the models' mean recall, and it scores .04 on the
+   failing speakers. Together with the pause test (pauses carry identity but are not relied on), this
+   points to recording-session characteristics present throughout the speech (microphone and room
+   colouring, gain, noise floor) together with the voice's own average resonances. The models learn
+   them as part of each speaker's identity, so a session that changes them reads as someone else.
+
+![speaker session shift](analysis/results/phase2/figures/speaker_session_shift.png)
+
+What this means for the comparison of models: speaker ID on this split measures cross-session
+robustness. The .8 ceiling and the roughly 10% of speakers who fail come from LibriSpeech's per-chapter
+recording variability, which rank cannot fix. Channel normalisation, augmentation (noise, reverberation,
+equalisation) or training on more sessions per speaker are the usual remedies.
 
 ### Checks and caveats
 
