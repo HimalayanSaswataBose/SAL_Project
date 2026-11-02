@@ -1,6 +1,6 @@
 """Test macro-F1 against LoRA rank (log2 axis), one graph per task, head only and full rank as lines.
 
-    python -m analysis.rank_plot --runs ~/SAL_Project/runs     # -> reports/phase2/figures/rank_<task>.png
+    python -m analysis.rank_plot --runs ~/SAL_Project/runs     # -> analysis/results/phase2/figures/rank_<task>.png
 
 Per front end: the four conditions as thin lines with markers, their mean as a thick line; full rank
 as a dashed line (mean of the four conditions, band = their range); head only (base) as a dotted
@@ -75,7 +75,7 @@ def main():
     from matplotlib.lines import Line2D
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--runs", default=str(ROOT / "runs"))
-    p.add_argument("--out", default=str(ROOT / "reports" / "phase2" / "figures"))
+    p.add_argument("--out", default=str(ROOT / "analysis" / "results" / "phase2" / "figures"))
     args = p.parse_args()
     res = collect(Path(args.runs))
     out = Path(args.out)

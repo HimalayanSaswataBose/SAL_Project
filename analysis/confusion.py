@@ -1,6 +1,6 @@
 """Confusion-matrix analysis of every run's test predictions (`results.json`), CPU only.
 
-    python -m analysis.confusion --runs ~/SAL_Project/runs     # -> reports/phase2/confusion.json, figures
+    python -m analysis.confusion --runs ~/SAL_Project/runs     # -> analysis/results/phase2/confusion.json, figures
 
 Phoneme: are errors phonetically structured? For every run, macro-F1 per manner / place / voicing
 class, and for the errors (off-diagonal confusions):
@@ -211,7 +211,7 @@ def figures(res, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--runs", default=str(ROOT / "runs"))
-    p.add_argument("--out", default=str(ROOT / "reports" / "phase2"))
+    p.add_argument("--out", default=str(ROOT / "analysis" / "results" / "phase2"))
     args = p.parse_args()
     runs, out = Path(args.runs), Path(args.out)
     res = {"runs": str(runs), "phoneme": phoneme(runs),

@@ -2,7 +2,7 @@
 
 Seed 0, the Phase 1 models ([PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md)), analysed 2026-11-02. Code:
 `analysis/` (attribution, confusion, figures, summary, rank_plot). Summaries:
-`reports/phase2/attribution.json`, `reports/phase2/confusion.json`. Figures: `reports/phase2/figures/`;
+`analysis/results/phase2/attribution.json`, `analysis/results/phase2/confusion.json`. Figures: `analysis/results/phase2/figures/`;
 the full set of example figures (88 files) is in `~/SAL_Project/runs/attribution/figures/`.
 
 ## Summary
@@ -42,7 +42,7 @@ the full set of example figures (88 files) is in `~/SAL_Project/runs/attribution
 
 ## F1 against rank
 
-![F1 vs rank](reports/phase2/figures/rank_all_tasks.png)
+![F1 vs rank](analysis/results/phase2/figures/rank_all_tasks.png)
 
 One panel per task (also `rank_<task>.png`). Thick lines are LoRA means over the four conditions;
 thin lines are the individual conditions. Dashed lines are full rank, with a band for the range across
@@ -173,13 +173,13 @@ the stored example maps (3 per phone), fbank. Mel bins per region are .20 / .14 
 | stop (18) | head only | .22 | .12 | .18 | .23 | .25 | .03 |
 | | full rank | .25 | .12 | .18 | .23 | .23 | .20 |
 
-![phoneme segment spectra](reports/phase2/figures/phoneme_segment_spectra_fbank.png)
+![phoneme segment spectra](analysis/results/phase2/figures/phoneme_segment_spectra_fbank.png)
 
 Example: /s/ in context and zoomed. The panels are the waveform with each model's importance over
 time, the wideband (4 ms) and narrowband (40 ms) spectrograms with contours around the top 15% / 5%
 of full rank's positive IG, then each model's signed IG on the mel grid and full rank's Grad-CAM.
 
-![/s/](reports/phase2/figures/examples/phoneme_fbank_item1120_S_zoom.png)
+![/s/](analysis/results/phase2/figures/examples/phoneme_fbank_item1120_S_zoom.png)
 
 More: `/t/` (burst and closure, `..._T_zoom.png`), `/iy/` (F2 high, `..._IY_zoom.png`), `/m/`
 (murmur, `..._M_zoom.png`).
@@ -198,7 +198,7 @@ models read the pitch contour inside the window the labels were computed from. F
 log-mel input: removing it costs nothing, and its Grad-CAM at the mel front end is zero for a quarter
 of the fbank items.
 
-![rise](reports/phase2/figures/examples/intonation_fbank_item0400_rise.png)
+![rise](analysis/results/phase2/figures/examples/intonation_fbank_item0400_rise.png)
 
 ### Emotion
 
@@ -214,7 +214,7 @@ because the evidence is spread across bands. In time, head only spreads over the
 silence included. LoRA puts more on the speech in the middle of the clip. Full rank puts 0.81 of
 its attribution on the middle 60% of the clip and 0.07 on the first and last tenths.
 
-![anger](reports/phase2/figures/examples/emotion_fbank_item0000_ANG.png)
+![anger](analysis/results/phase2/figures/examples/emotion_fbank_item0000_ANG.png)
 
 ### Speaker ID
 

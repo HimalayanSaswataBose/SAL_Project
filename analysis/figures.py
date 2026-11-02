@@ -194,7 +194,7 @@ def main():
     p.add_argument("task", choices=list(TASKS))
     p.add_argument("--frontend", default="fbank")
     p.add_argument("--att", default=str(ROOT / "runs" / "attribution"))
-    p.add_argument("--out", default=str(ROOT / "reports" / "phase2" / "figures"))
+    p.add_argument("--out", default=str(ROOT / "analysis" / "results" / "phase2" / "figures"))
     p.add_argument("--models", default=",".join(MODELS))
     p.add_argument("--limit", type=int, default=1000)
     p.add_argument("--classes", default=None, help="only examples of these true classes, e.g. S,SH,T,IY")

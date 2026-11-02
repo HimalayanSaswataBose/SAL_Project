@@ -1,6 +1,6 @@
 """Aggregate the attribution outputs (analysis/attribution.py) into tables and figures.
 
-    python -m analysis.summary --att ~/SAL_Project/runs/attribution   # -> reports/phase2/attribution.json, figures
+    python -m analysis.summary --att ~/SAL_Project/runs/attribution   # -> analysis/results/phase2/attribution.json, figures
 
 Per task, front end and model:
   - spectral profile: the share of |IG| on each mel bin (each item normalised to 1, then averaged),
@@ -294,7 +294,7 @@ def figures(res, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--att", default=str(ROOT / "runs" / "attribution"))
-    p.add_argument("--out", default=str(ROOT / "reports" / "phase2"))
+    p.add_argument("--out", default=str(ROOT / "analysis" / "results" / "phase2"))
     args = p.parse_args()
     res = summarise(args.att)
     res["phoneme_segment_spectra"] = segment_spectra(args.att)
