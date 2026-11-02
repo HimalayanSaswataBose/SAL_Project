@@ -378,7 +378,7 @@ def figures(args):
         ax.set_xticks(x, [k.replace("lora_", "LoRA ") for k in keys], rotation=30, fontsize=8)
         ax.set_ylabel("test accuracy")
         ax.set_title("same embeddings, different speaker prototypes", fontsize=10)
-        ax.legend(fontsize=8)
+        ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
         ax = axes[1]
         sw = [("as_is", "as is"), ("own_ltas_removed", "own long-term spectrum removed"),
               ("oracle_own_training_ltas", "spectrum set to own training sessions (oracle)"),
@@ -388,8 +388,8 @@ def figures(args):
             ax.bar(x + (j - 1.5) * 0.2, [pr[m][k]["accuracy"] for m in keys], 0.2, label=label)
         ax.set_xticks(x, [k.replace("lora_", "LoRA ") for k in keys], rotation=30, fontsize=8)
         ax.set_title("swapping the long-term average spectrum of the test utterances", fontsize=10)
-        ax.legend(fontsize=8)
-        fig.savefig(out / "speaker_prototypes_and_spectrum.png", dpi=120)
+        ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
+        fig.savefig(out / "speaker_prototypes_and_spectrum.png", dpi=120, bbox_inches="tight")
         plt.close(fig)
     print(f"wrote figures to {out}")
 

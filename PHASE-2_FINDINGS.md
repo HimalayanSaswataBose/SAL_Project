@@ -53,6 +53,11 @@ example figures (86 files) is in `~/SAL_Project/runs/attribution/figures/example
     (correlation .90). The shift of the held-out chapter's long-term spectrum from the training
     chapters predicts failure (AUC .86): speakers with the smallest shifts average .98 recall, those
     with the largest .53. Training minutes and chapters do not matter (AUC .42-.49).
+  - The models carry identity mostly in the long-term average spectrum. Removing it leaves .01-.31
+    accuracy; replacing the held-out session's with the speaker's training-session spectrum lifts
+    LoRA r256 and full rank from .82 to .93-.96; another speaker's spectrum turns 45-90% of utterances into that
+    speaker. The embeddings still separate speakers within the new session: 5 enrolment utterances
+    from it give .98-.997 for every model, head only included.
 
 ## F1 against rank
 
@@ -412,10 +417,53 @@ them on a new session. Every test utterance was scored four ways (`analysis/paus
 
 ![speaker session shift](analysis/results/phase2/figures/speaker_session_shift.png)
 
+4. **The embeddings still tell speakers apart in the new session; they just sit in the wrong place.**
+   (`speaker_deep.py probe`; head only, LoRA r8, LoRA r256, full rank, both front ends; all 4,180 test
+   utterances.) Test accuracy with the same embeddings and three kinds of speaker prototype:
+
+   | Model (fbank / patch) | Trained class weights | Centroid of 20 training-session utterances | Centroid of 5 utterances from the new session |
+   |---|---|---|---|
+   | head only | .565 / .766 | .709 / .765 | .980 / .991 |
+   | LoRA r8 | .791 / .793 | .802 / .789 | .994 / .994 |
+   | LoRA r256 | .827 / .821 | .832 / .823 | .996 / .997 |
+   | full rank | .821 / .822 | .820 / .822 | .982 / .983 |
+
+   Five enrolment utterances from the held-out chapter (its dev utterances, not test items) give
+   .98-.997 for every model, the frozen random encoder included. A failing speaker's test utterances
+   are as tightly clustered as anyone's (cosine to their own test centroid .93-.96), but that cluster
+   is far from their training-session centroid (cosine .09-.58, against .89-.99 for the others): a
+   coherent, displaced voice, not noise.
+5. **Swapping the long-term spectrum shows it is the cause.** Each test utterance's long-term average
+   spectrum (its per-bin mean over time) was replaced, leaving the frame-to-frame structure alone:
+
+   | Model (fbank / patch) | As is | Own spectrum removed | Speaker's training-session spectrum (oracle) | Another same-sex speaker's spectrum | ...then predicted as that speaker |
+   |---|---|---|---|---|---|
+   | head only | .565 / .766 | .012 / .034 | .818 / .971 | .010 / .002 | .57 / .90 |
+   | LoRA r8 | .791 / .793 | .198 / .103 | .923 / .955 | .052 / .016 | .51 / .75 |
+   | LoRA r256 | .827 / .821 | .313 / .156 | .928 / .961 | .100 / .028 | .45 / .73 |
+   | full rank | .821 / .822 | .242 / .161 | .934 / .948 | .082 / .040 | .47 / .65 |
+
+   - Without its long-term spectrum an utterance is almost unidentifiable (.01-.31): the models carry
+     speaker identity mostly in it.
+   - Giving the held-out session the speaker's training-session spectrum lifts accuracy to .92-.96
+     for LoRA and full rank, and head only's to .82 / .97 (macro-F1 .53-.78 to .80-.97). The failing
+     speakers go from .00-.11 recall to .51-.87, the others from .63-.93 to .85-.99. This is an oracle (it uses the true speaker), so it is a diagnosis, not
+     a method.
+   - Giving it another speaker's spectrum makes 45-90% of utterances that speaker. Identity follows the
+     long-term spectrum, the patch front end even more than fbank.
+   - The models' own errors go to the speaker whose training spectrum is nearest 11-18% of the time
+     (chance .5%).
+
+![speaker prototypes and spectrum swaps](analysis/results/phase2/figures/speaker_prototypes_and_spectrum.png)
+
 What this means for the comparison of models: speaker ID on this split measures cross-session
 robustness. The .8 ceiling and the roughly 10% of speakers who fail come from LibriSpeech's per-chapter
-recording variability, which rank cannot fix. Channel normalisation, augmentation (noise, reverberation,
-equalisation) or training on more sessions per speaker are the usual remedies.
+recording variability, which rank cannot fix: every model, the frozen random encoder included, learns
+identity largely as a long-term spectrum, and a session that shifts it moves the whole voice to
+another place in the embedding space. The probe also says how to fix it: with a few utterances of the
+new session, or with that session's spectrum matched, accuracy is .93-.997. Channel normalisation
+during training, augmentation (noise, reverberation, equalisation), more sessions per speaker, or
+enrolment from the new session are the standard remedies.
 
 ### Checks and caveats
 
