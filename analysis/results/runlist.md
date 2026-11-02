@@ -658,3 +658,12 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
 - Mentions updated: chain.py, old one-off scripts (login-side paths -> /share6/.../analysis/results; pilot_code -> the
   home copy), this file, memory notes; .bak-* backups and old logs left as they were.
 - Leftover home stub ~/SAL_Project/sal_scratch (two runner logs) folded into analysis/results/*.home-stub.log and removed.
+
+## 2026-11-02 05:58 — the user: redo the example figures (one 4 ms spectrogram, nothing drawn on waveform or
+## spectrogram; explain the LoRA rows and Grad-CAM; why different palettes)
+- figures.py: *_ig.png / *_gradcam.png per item, model rows on the spectrogram's Hz axis, labelled colour bars.
+  132 PNGs in ~/SAL_Project/runs/attribution/figures/examples (old set replaced); 20 curated in the repo.
+- Pitfall found: ~/SAL_Project now has analysis/ (synced), and cwd comes before PYTHONPATH, so a node run from
+  ~/SAL_Project with PYTHONPATH=<copy> silently imports the synced (older) analysis/. Run from the copy's folder.
+- Another instance of this session on ada-gw1 started 4 GPU sessions at 05:19 (52758-52761) and reran the phoneme
+  attribution (same results); all released by 05:47. Not started from this (gw2) session.
