@@ -673,3 +673,12 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
 - Selection (tmp/attr/select_correct.py): items all 10 models predict correctly, same for fbank and patch; 24-52% of
   sampled items qualify. attribution.py --examples recomputed their maps (GPU session 52793, gnode094, released):
   40 model runs, 0 wrong. 86 figures in ~/SAL_Project/runs/attribution/figures/examples; 20 curated in the repo.
+
+## 2026-11-02 08:40 — the user: IG with non-degenerate baselines + per-item segment profiles; speaker pause test;
+## update the report, commit, push, sync
+- GPU: 4 sessions 52799-52802 (gnode094 x3, gnode098), 06:39-08:32, all released. 80 *_ig_{silence,blur}.npz written
+  to ~/SAL_Project/runs/attribution (per-item profiles + example maps); pause test for 16 speaker models.
+- IG gap head/LoRA <= .005 with silence/blur (zero: .12-1.25); full rank .01-.23 on intonation/emotion/speaker.
+- Pause test: pauses-only 6-10% acc (fbank full 23%, chance .5%); removing pauses ~ removing equal speech
+  (except patch head -.037); failing speakers stay failing. Channel hypothesis not supported.
+- Example figures redrawn with blur-baseline IG (86 in home, 20 curated).
