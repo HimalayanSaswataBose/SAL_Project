@@ -25,6 +25,9 @@ every emotion.
 
 ## Results
 
+The full write-up (goal, literature, data, methods, results, deviations from the proposal) is
+[PROJECT_REPORT.md](PROJECT_REPORT.md).
+
 Phase 1 (seed 0): every run's test macro-F1, parameters per model, published reference points
 and findings are in [PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md).
 
@@ -43,6 +46,7 @@ python -m analysis.summary          # profiles over items -> analysis/results/ph
 python -m analysis.figures examples phoneme --classes S,T,IY --per-class 1   # waveform, spectrogram; IG and Grad-CAM columns
 python -m analysis.confusion        # phonetic structure of errors -> analysis/results/phase2/confusion.json
 python -m analysis.rank_plot        # test macro-F1 vs log2(rank) per task
+python -m analysis.report_figures   # report figures: share of full rank vs share trained; F1 by manner
 ```
 
 ## Layout
