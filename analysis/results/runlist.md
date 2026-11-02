@@ -689,3 +689,7 @@ Runs: `/scratch/saswata.bose/SAL_Project/runs/place_manner_voicing/d1024_L4_patc
   released. Reduced CPU duplicate 53386 cancelled once the GPU run finished. u22 / u22-cpu: account hai not allowed.
 - Findings: 5 new-session enrolment utterances -> .98-.997 for every model; LTAS removal .01-.31; oracle LTAS .82-.97;
   other speaker's LTAS -> 45-90% predicted as donor.
+
+## 2026-11-02 21:23 — the user: t-SNE plots of the test and train sets per task for every model
+- GPU sessions 54200 (gnode096, fbank) and 54201 (gnode098, patch), 20:53-20:58, released. Representations for
+  64 models in ~/SAL_Project/runs/tsne (365 MB). t-SNE on CPU (ihub, 8 cores). 16 figures + tsne_knn.json in the repo.
