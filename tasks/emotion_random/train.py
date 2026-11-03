@@ -31,6 +31,8 @@ def main():
     classes = train.meta["classes"]
     if args.arch == "vit":
         extra = {"decoder_kw": {"hidden": ()}, "model_kw": {"pool": "cls"}, "arch_kw": {"frames": CROP}}
+    elif args.arch == "conformer_vitfe":  # ViT's input system and head, our Conformer (no CLS token: mean)
+        extra = {"decoder_kw": {"hidden": ()}, "model_kw": {"pool": "mean"}, "arch_kw": {"frames": CROP}}
     else:
         extra = {}
     model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "utterance", train.feat_dim, **extra)

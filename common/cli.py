@@ -21,7 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cnn": "hubert_base_cnnlora",
-            "hubert_mel": "hubert_base_mel"}
+            "hubert_mel": "hubert_base_mel", "conformer_hubertfe": "d1024_L4_hubertfe",
+            "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
+            "conformer_cpcfe": "d1024_L4_cpcfe", "conformer_cpcfe_conv": "d1024_L4_cpcfe_convlora",
+            "conformer_vitfe": "d1024_L4_vitfe"}
 
 
 def encoder_dir(encoder, frontend, arch="conformer"):
@@ -118,13 +121,14 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     ac = AntiCollapse(layers, weight=args.ac_weight if vicreg else 0.0, cov_weight=args.ac_cov,
                       unif_weight=args.ac_uniformity, gamma=args.ac_gamma)
     ssl = None
-    assert arch == "conformer" or (args.ssl == "none" and args.anticollapse == "none"), \
+    assert arch.startswith("conformer") or (args.ssl == "none" and args.anticollapse == "none"), \
         "SSL and VICReg are implemented for the Conformer only; the baseline architectures run the base condition"
     if args.ssl == "masked_recon" and args.mode != "head":  # needs trainable encoder weights
         with torch.random.fork_rng():  # own RNG stream: the decoder below gets the same init with or without SSL
             torch.manual_seed(stream_seed(args.seed, "ssl_head"))
+            rate = getattr(encoder, "rate", None)  # head-to-head Conformers: 10 ms log-mel frames per encoder frame
             ssl = MaskedReconstruction(encoder.cfg.d_model, mask_prob=args.ssl_mask_prob, span=args.ssl_span,
-                                       weight=args.ssl_weight)
+                                       weight=args.ssl_weight, **({"frames_per_step": rate} if rate else {}))
     model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), **(model_kw or {}), anticollapse=ac, ssl=ssl)
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,

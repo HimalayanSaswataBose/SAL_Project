@@ -32,8 +32,22 @@ ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7}  # SeedSequence keys (encoder/bu
 #               (160 values) through one frozen random linear map to the 512-d frames its convolutions
 #               would give, at HuBERT's 20 ms rate; LoRA on attention, as for the Conformer
 ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert"}
-ARCHS = ("conformer", *ARCH_STREAM, *ALIAS)
-INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank"}
+# Head-to-heads (the user, 2026-11-03 21:40): our Conformer's 4 blocks (d 1024, 16 heads; W0 blocks of
+# encoder.build for the seed) on a baseline's own input system, whose random front end is taken from that
+# baseline's W0; a new linear map (stream 8) takes the front end's frames to 1024. "_conv" variants put
+# LoRA on the front end's convolutions as well as on attention.
+#   conformer_hubertfe[_conv]  waveform -> HuBERT's 7 conv layers (20 ms, 512)       vs HuBERT
+#   conformer_mel20            log-mel frame pairs -> hubert_mel's linear map (20 ms) vs MelHuBERT-20ms
+#   conformer_cpcfe[_conv]     waveform -> CPC's 5 conv layers (10 ms, 512)          vs CPC
+#   conformer_vitfe            log-mel 16 x 16 patches, stride 10 -> ViT's patch embedding; the 7
+#                              frequency patches of each 100 ms step concatenated     vs ViT
+H2H = {"conformer_hubertfe": ("hubert", "wave", 20), "conformer_hubertfe_conv": ("hubert", "wave", 20),
+       "conformer_mel20": ("hubert_mel", "fbank", 20), "conformer_cpcfe": ("cpc", "wave", 10),
+       "conformer_cpcfe_conv": ("cpc", "wave", 10), "conformer_vitfe": ("vit", "fbank", 100)}
+PROJ_STREAM = 8
+ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H)
+INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank",
+         **{k: v[1] for k, v in H2H.items()}}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
@@ -42,6 +56,11 @@ LORA_TARGETS = {
 }
 LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
 LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
+_ATTN = ["attn.q", "attn.k", "attn.v", "attn.o"]  # the Conformer blocks' attention, as encoder.configs TARGETS
+LORA_TARGETS.update({"conformer_hubertfe": _ATTN, "conformer_mel20": _ATTN, "conformer_cpcfe": _ATTN,
+                     "conformer_vitfe": _ATTN,
+                     "conformer_hubertfe_conv": _ATTN + [f"front.conv_layers.{i}.conv" for i in range(7)],
+                     "conformer_cpcfe_conv": _ATTN + [f"front.convs.{i}.conv" for i in range(5)]})
 
 
 @dataclass(frozen=True)
@@ -283,9 +302,127 @@ class ViTEncoder(nn.Module):
         return (x, n, layers) if return_layers else (x, n)
 
 
+class ConformerOn(nn.Module):
+    """Our Conformer's blocks on a baseline's input system (see H2H). forward(x, lengths, return_layers,
+    frame_mask): frame_mask (B, T') zeroes encoder frames after the front end, for masked reconstruction;
+    recon_target gives each encoder frame's log-mel frames (rate x 80) as reconstruction targets."""
+
+    def __init__(self, arch, front, d_front, blocks, rope, frames=None, dropout=0.1):
+        super().__init__()
+        base, inp, ms = H2H[arch]
+        self.arch, self.front, self.frames, self.rate = arch, front, frames, ms // 10
+        self.proj = nn.Sequential(nn.LayerNorm(d_front), nn.Linear(d_front, blocks[0].attn.q.in_features))
+        self.in_drop, self.rope, self.blocks = nn.Dropout(dropout), rope, blocks
+        self.cfg = ArchConfig(arch, blocks[0].attn.q.in_features, len(blocks), inp, ms)
+        self._mel = None
+
+    def front_frames(self, x, lengths):
+        """(B, T', d_front) frames of the input system and their lengths."""
+        if self.arch.startswith("conformer_hubertfe"):
+            return self.front(x, lengths)
+        if self.arch.startswith("conformer_cpcfe"):
+            h = x.unsqueeze(1)
+            for block in self.front.convs:
+                h = block(h)
+            n = self.front.out_lengths(lengths).clamp(max=h.shape[-1])
+            return h.transpose(1, 2), n
+        if self.arch == "conformer_mel20":
+            m = x[..., :80]
+            t = m.shape[1] // 2
+            return self.front(m[:, : 2 * t].reshape(len(m), t, 160)), torch.div(lengths, 2, rounding_mode="floor").clamp(1, t)
+        m = self.fixed(x)  # conformer_vitfe
+        h = self.front(m.transpose(1, 2).unsqueeze(1))       # (B, 768, 7, T')
+        h = h.permute(0, 3, 2, 1).flatten(2)                  # (B, T', 7 * 768)
+        return h, torch.full((len(h),), h.shape[1], device=h.device, dtype=torch.long)
+
+    def fixed(self, x):
+        """ViT's fixed-length input: centre-crop or zero-pad the log-mel to `frames`."""
+        m = x[..., :80]
+        if m.shape[1] >= self.frames:
+            s = (m.shape[1] - self.frames) // 2
+            return m[:, s:s + self.frames]
+        return F.pad(m, (0, 0, 0, self.frames - m.shape[1]))
+
+    def out_lengths(self, lengths):
+        if self.arch.startswith("conformer_hubertfe"):
+            n = lengths
+            for layer in self.front.conv_layers:  # torchaudio's ConvLayerBlock keeps them (LoRA may wrap .conv)
+                n = torch.div(n - layer.kernel_size, layer.stride, rounding_mode="floor") + 1
+            return n
+        if self.arch.startswith("conformer_cpcfe"):
+            return self.front.out_lengths(lengths)
+        if self.arch == "conformer_mel20":
+            return torch.div(lengths, 2, rounding_mode="floor")
+        return torch.full_like(lengths, (self.frames - 16) // 10 + 1)
+
+    @torch.no_grad()
+    def recon_target(self, x, lengths, t_enc):
+        """(B, t_enc, rate * 80) log-mel frames behind each encoder frame. Log-mel inputs give their own
+        normalised frames; waveform inputs get a log-mel computed here (25 ms window, 10 ms hop, 80 bins,
+        standardised over the batch), as their batches carry no filterbank."""
+        if self.cfg.input == "wave":
+            if self._mel is None:
+                import torchaudio
+                self._mel = torchaudio.transforms.MelSpectrogram(16000, n_fft=512, win_length=400, hop_length=160,
+                                                                 n_mels=80, center=False).to(x.device)
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                m = (self._mel(x.float()) + 1e-6).log().transpose(1, 2)    # (B, T10, 80)
+            m = (m - m.mean((0, 1))) / (m.std((0, 1)) + 1e-5)
+        else:
+            m = self.fixed(x) if self.arch == "conformer_vitfe" else x[..., :80].float()
+        need = t_enc * self.rate
+        m = F.pad(m, (0, 0, 0, max(0, need - m.shape[1])))[:, :need]
+        return m.reshape(len(m), t_enc, self.rate * 80)
+
+    def forward(self, x, lengths, return_layers=False, frame_mask=None):
+        h, n = self.front_frames(x, lengths)
+        h = self.proj(h)
+        if frame_mask is not None:
+            h = h.masked_fill(frame_mask[:, : h.shape[1], None], 0.0)
+        h = self.in_drop(h)
+        keep = torch.arange(h.shape[1], device=h.device)[None, :] < n[:, None]
+        cos, sin = self.rope(h.shape[1], h.device)
+        layers = []
+        for block in self.blocks:
+            h = block(h, cos, sin, keep)
+            layers.append(h)
+        return (h, n, layers) if return_layers else (h, n)
+
+
+def build_h2h(arch, seed=0, frames=None, small=False):
+    """ConformerOn: the front end from the baseline's W0, the Conformer blocks from ours, the 1024-d map
+    from its own stream."""
+    from .build import build_encoder
+    base = H2H[arch][0]
+    ref = build_arch(base, seed, frames=frames, freeze=False, small=small)
+    if base == "hubert":
+        front, d_front = ref.model.feature_extractor, 512
+    elif base == "hubert_mel":
+        front, d_front = ref.mel_proj, 512
+    elif base == "cpc":
+        front, d_front = ref, ref.convs[0].conv.out_channels
+    else:
+        front, d_front = ref.proj, ref.proj.out_channels * ((80 - 16) // 10 + 1)
+    conformer = build_encoder("smoke" if small else "d1024_L4", seed=seed, freeze=False)
+    model = ConformerOn(arch, front, d_front, conformer.blocks, conformer.rope, frames)
+    if base == "cpc":
+        model.front.gru = None  # only its convolutions are the input system
+    g = torch.Generator().manual_seed(int(np.random.SeedSequence([seed, PROJ_STREAM]).generate_state(1)[0]))
+    nn.init.ones_(model.proj[0].weight)
+    nn.init.zeros_(model.proj[0].bias)
+    nn.init.xavier_uniform_(model.proj[1].weight, generator=g)
+    nn.init.zeros_(model.proj[1].bias)
+    return model
+
+
 def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
     """W0 of a baseline architecture, a pure function of (arch, seed, torch version). small: the tiny
     variant used by --smoke pipeline checks."""
+    if arch in H2H:
+        model = build_h2h(arch, seed, frames=frames, small=small)
+        for p in model.parameters():
+            p.requires_grad_(not freeze)
+        return model
     g = torch.Generator().manual_seed(seed_of(seed, arch))
     with torch.random.fork_rng(devices=[]):  # torchaudio's constructors draw from the global RNG
         torch.manual_seed(seed_of(seed, arch))

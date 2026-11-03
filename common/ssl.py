@@ -18,11 +18,11 @@ from encoder.conformer import SUBSAMPLING, output_lengths
 
 
 class MaskedReconstruction(nn.Module):
-    def __init__(self, d_model, n_mels=80, mask_prob=0.15, span=3, weight=1.0, hidden=256):
+    def __init__(self, d_model, n_mels=80, mask_prob=0.15, span=3, weight=1.0, hidden=256, frames_per_step=SUBSAMPLING):
         super().__init__()
         self.n_mels, self.mask_prob, self.span, self.weight = n_mels, mask_prob, span, weight
         self.head = nn.Sequential(nn.Linear(d_model, hidden), nn.GELU(),
-                                  nn.Linear(hidden, SUBSAMPLING * n_mels))
+                                  nn.Linear(hidden, frames_per_step * n_mels))
 
     def span_mask(self, enc_lengths, t_enc):
         """(B, T') bool: about mask_prob of each utterance's valid encoder frames, in spans."""
@@ -35,8 +35,25 @@ class MaskedReconstruction(nn.Module):
         hit = (frame >= starts[..., None]) & (frame < starts[..., None] + self.span) & used[..., None]
         return hit.any(1) & (frame[0] < enc_lengths[:, None])
 
+    def forward_frames(self, encoder, feats, lengths):
+        """Encoders on other input systems (encoder.arch.ConformerOn: waveform, 20 or 100 ms frames): the
+        mask hides encoder frames right after the front end, and the head predicts the log-mel frames
+        behind each masked frame (encoder.recon_target)."""
+        enc_lengths = encoder.out_lengths(lengths)
+        t_enc = int(enc_lengths.max())
+        mask = self.span_mask(enc_lengths, t_enc)
+        h, _ = encoder(feats, lengths, frame_mask=mask)
+        t_enc = min(t_enc, h.shape[1])
+        mask = mask[:, :t_enc]
+        pred = self.head(h[:, :t_enc][mask]).float()
+        target = encoder.recon_target(feats, lengths, t_enc)[mask].float()
+        l1 = F.l1_loss(pred, target)
+        return self.weight * l1, {"rec_l1": float(l1), "mask_frac": float(mask.sum() / enc_lengths.sum())}
+
     def forward(self, encoder, feats, lengths):
         """feats: clean normalised features (B, T, >=80). Returns (weighted loss, stats)."""
+        if hasattr(encoder, "recon_target"):
+            return self.forward_frames(encoder, feats, lengths)
         enc_lengths = output_lengths(lengths)
         t_enc = int(enc_lengths.max())
         mask = self.span_mask(enc_lengths, t_enc)

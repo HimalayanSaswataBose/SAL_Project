@@ -29,7 +29,10 @@ def main():
     train, dev, test = (SpanDataset(TASK, s, **kw) for s in ("train", "dev", "test"))
     classes = train.meta["classes"]
     extra = ({"decoder_kw": {"hidden": ()}, "model_kw": {"pool": "cls"}, "arch_kw": {"frames": VIT_FRAMES}}
-             if args.arch == "vit" else {})
+             if args.arch == "vit" else
+             # ViT's input system and head with our Conformer (no CLS token: mean pooling)
+             {"decoder_kw": {"hidden": ()}, "model_kw": {"pool": "mean"}, "arch_kw": {"frames": VIT_FRAMES}}
+             if args.arch == "conformer_vitfe" else {})
     model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "utterance", train.feat_dim, **extra)
     batches = lambda d, n, shuffle: BucketBatchSampler(d.lengths(), n, seed=args.seed, shuffle=shuffle)
     fit(model, loader(train, batches(train, args.max_frames or TRAIN_FRAMES, True), collate_spans, args),
