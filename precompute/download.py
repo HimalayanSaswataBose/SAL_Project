@@ -64,6 +64,17 @@ def other_files():
     # LibriSpeech speaker metadata (SPEAKERS.TXT: sex per speaker) for split audits.
     entries.append(("https://www.openslr.org/resources/12/raw-metadata.tar.gz",
                     RAW / "librispeech_meta" / "raw-metadata.tar.gz", None, None, 33373768))
+    # Speech Commands v0.02 (Warden, 2018; CC-BY 4.0): keyword spotting, which replaced intonation
+    # (the user, 2026-11-03). One archive with the official validation/testing lists inside.
+    entries.append(("http://download.tensorflow.org/data/speech_commands_v0.02.tar.gz",
+                    RAW / "speech_commands" / "speech_commands_v0.02.tar.gz", None, None, None))
+    # The CPC paper's LibriSpeech-100 train/test split (van den Oord et al., 2018; CPC_audio's Google
+    # Drive folder 1BhJ2umKH3whguxMwifaKtSra0TgAbtfb): the speaker-ID baseline's protocol (2026-11-03).
+    drive = "https://drive.google.com/uc?export=download&id="
+    for name, file_id, size in (("train_split.txt", "1ubREoLQu47_ZDn39YWv1wvVPe2ZlIZAb", 370218),
+                                ("test_split.txt", "1vSHmncPsRY7VWWAd_BtoWs9-fQ5cBrEB", 92589),
+                                ("Readme.txt", "1Kg4EEVK_bS9OyrPl3Vn8YqPdKy7CMs7I", 819)):
+        entries.append((drive + file_id, RAW / "cpc_split" / name, None, None, size))
     return entries
 
 

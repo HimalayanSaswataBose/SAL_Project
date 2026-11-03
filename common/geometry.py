@@ -56,7 +56,9 @@ def lora_effective_ranks(model):
     most of its memory, which killed a pilot run at its first epoch end."""
     out = {}
     for name, m in lora_modules(model).items():
-        rb = torch.linalg.qr(m.lora_B.detach().double().cpu())[1]
-        ra = torch.linalg.qr(m.lora_A.detach().double().cpu().T)[1]
+        B, A = m.lora_B.detach().double().cpu(), m.lora_A.detach().double().cpu()
+        B, A = B.reshape(B.shape[0], -1), A.reshape(A.shape[0], -1)  # conv LoRA: (out, r, 1), (r, in, k)
+        rb = torch.linalg.qr(B)[1]
+        ra = torch.linalg.qr(A.T)[1]
         out[name] = effective_rank(torch.linalg.svdvals(rb @ ra.T))
     return out

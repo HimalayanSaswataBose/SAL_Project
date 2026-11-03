@@ -1,0 +1,65 @@
+{
+ "classes": [
+  "AA",
+  "AE",
+  "AH",
+  "AO",
+  "AW",
+  "AY",
+  "B",
+  "CH",
+  "D",
+  "DH",
+  "EH",
+  "ER",
+  "EY",
+  "F",
+  "G",
+  "HH",
+  "IH",
+  "IY",
+  "JH",
+  "K",
+  "L",
+  "M",
+  "N",
+  "NG",
+  "OW",
+  "OY",
+  "P",
+  "R",
+  "S",
+  "SH",
+  "T",
+  "TH",
+  "UH",
+  "UW",
+  "V",
+  "W",
+  "Y",
+  "Z",
+  "ZH"
+ ],
+ "unit": "utterance (phone sequence)",
+ "blank": 39,
+ "rule": "MFA phones in order, [SIL]/[UNK] removed; SUPERB PR splits",
+ "sources": {
+  "train": "librispeech/train-clean-100",
+  "dev": "librispeech/dev-clean",
+  "test": "librispeech/test-clean"
+ },
+ "counts": {
+  "train": {
+   "utterances": 28538,
+   "phones": 3528037
+  },
+  "dev": {
+   "utterances": 2703,
+   "phones": 193644
+  },
+  "test": {
+   "utterances": 2620,
+   "phones": 189327
+  }
+ }
+}

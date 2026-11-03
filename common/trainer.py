@@ -21,11 +21,13 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import editdistance
 import numpy as np
 import torch
 
 from common.geometry import Spectrum, lora_effective_ranks
 from common.metrics import report
+from common.model import ctc_greedy
 
 
 @dataclass
@@ -73,7 +75,9 @@ def evaluate(model, loader, device, class_names, loss_fn, max_batches=0, geometr
     if isinstance(loss_fn, torch.nn.Module):
         loss_fn.eval()  # AAM-softmax counts margin-warmup steps in training mode only
     preds, targets, loss_sum, n = [], [], 0.0, 0
+    edits, ref_len = 0, 0  # CTC: phone error rate
     pooled, blocks = Spectrum(), None
+    ctc = getattr(model, "ctc", False)
     for i, batch in enumerate(loader):
         if max_batches and i >= max_batches:
             break
@@ -81,11 +85,18 @@ def evaluate(model, loader, device, class_names, loss_fn, max_batches=0, geometr
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.startswith("cuda")):
             out = model(batch, layers=geometry)
         labels = batch["labels"]
-        loss_sum += loss_fn(out.float(), labels).item() * len(labels)
+        if ctc:
+            loss_sum += model.ctc_loss(out.float(), batch).item() * len(labels)
+            hyp = ctc_greedy(out, model.out_lengths, model.blank)
+            refs = torch.split(batch["targets"].cpu(), batch["target_lengths"].cpu().tolist())
+            edits += sum(editdistance.eval(h, r.tolist()) for h, r in zip(hyp, refs))
+            ref_len += int(batch["target_lengths"].sum())
+        else:
+            loss_sum += loss_fn(out.float(), labels).item() * len(labels)
+            preds.append(out.argmax(-1).cpu().numpy())
+            targets.append(labels.cpu().numpy())
         n += len(labels)
-        preds.append(out.argmax(-1).cpu().numpy())
-        targets.append(labels.cpu().numpy())
-        if geometry:
+        if geometry and model.pooled is not None:
             pooled.update(model.pooled)
             layers, lengths = model.layers
             valid = torch.arange(layers[0].shape[1], device=lengths.device)[None, :] < lengths[:, None]
@@ -95,9 +106,14 @@ def evaluate(model, loader, device, class_names, loss_fn, max_batches=0, geometr
     model.train()
     if isinstance(loss_fn, torch.nn.Module):
         loss_fn.train()
-    r = {**report(np.concatenate(preds), np.concatenate(targets), class_names), "loss": loss_sum / max(1, n)}
+    if ctc:
+        per = edits / max(1, ref_len)
+        r = {"per": per, "score": 1 - per, "phones": ref_len, "loss": loss_sum / max(1, n)}
+    else:
+        r = {**report(np.concatenate(preds), np.concatenate(targets), class_names), "loss": loss_sum / max(1, n)}
+        r["score"] = r["macro_f1"]  # what model selection maximises
     if geometry:
-        r["erank"] = pooled.effective_rank()
+        r["erank"] = pooled.effective_rank() if not ctc else None
         r.update({f"erank_b{k}": s.effective_rank() for k, s in enumerate(blocks or [], 1)})
     return r
 
@@ -128,7 +144,7 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
           + (f", auxiliary heads {n_aux:,}" if n_aux else ""), flush=True)
 
     log, epoch_log = open(run_dir / "log.jsonl", "a"), open(run_dir / "epochs.jsonl", "a")
-    step, epoch, best, bad_evals, t0 = 0, 0, -1.0, 0, time.time()
+    step, epoch, best, bad_evals, t0 = 0, 0, -math.inf, 0, time.time()  # CTC scores (1 - PER) can be < -1
     running, running_aux, running_stats = [], [], {}
     while step < cfg.max_steps and bad_evals < cfg.patience:
         train_loader.batch_sampler.set_epoch(epoch)
@@ -141,12 +157,14 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
                 batch["feats"] = augment(batch["feats"], batch["lengths"])
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.startswith("cuda")):
                 logp = model(batch)
-            loss = loss_fn(logp.float(), batch["labels"])
+            ctc = getattr(model, "ctc", False)
+            loss = model.ctc_loss(logp.float(), batch) if ctc else loss_fn(logp.float(), batch["labels"])
             running.append(loss.item())
             ep_loss.append(running[-1])
-            ep_pred.append(logp.detach().argmax(-1).cpu().numpy())
-            ep_target.append(batch["labels"].cpu().numpy())
-            ep_pooled.update(model.pooled)
+            if not ctc:
+                ep_pred.append(logp.detach().argmax(-1).cpu().numpy())
+                ep_target.append(batch["labels"].cpu().numpy())
+                ep_pooled.update(model.pooled)
             if model.aux_loss is not None:  # anti-collapse and/or SSL objectives (see TaskModel)
                 loss = loss + model.aux_loss
                 running_aux.append(model.aux_loss.item())
@@ -162,16 +180,18 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
             done_batches += 1
             if step % cfg.eval_every == 0 or step == cfg.max_steps:
                 dev = evaluate(model, dev_loader, device, class_names, loss_fn, cfg.max_eval_batches)
-                improved = dev["macro_f1"] > best
+                improved = dev["score"] > best
                 if improved:
-                    best, bad_evals = dev["macro_f1"], 0
+                    best, bad_evals = dev["score"], 0
                     torch.save({"trainable": trainable_state(model), "step": step, "dev_macro_f1": best,
                                 **run_info}, run_dir / "best.pt")
                 else:
                     bad_evals += 1
                 row = {"step": step, "epoch": epoch, "train_loss": float(np.mean(running)),
-                       "lr": sched.get_last_lr()[0], "dev_loss": dev["loss"], "dev_acc": dev["accuracy"],
-                       "dev_macro_f1": dev["macro_f1"], "best": best, "sec": round(time.time() - t0, 1)}
+                       "lr": sched.get_last_lr()[0], "dev_loss": dev["loss"],
+                       **({"dev_per": dev["per"]} if "per" in dev else
+                          {"dev_acc": dev["accuracy"], "dev_macro_f1": dev["macro_f1"]}),
+                       "best": best, "sec": round(time.time() - t0, 1)}
                 if running_aux:
                     row["train_aux_loss"] = float(np.mean(running_aux))
                     row.update({k: round(float(np.mean(v)), 4) for k, v in running_stats.items()})
@@ -189,14 +209,17 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
         if done_batches:
             with torch.random.fork_rng(devices=[]):
                 dev = evaluate(model, dev_loader, device, class_names, loss_fn, cfg.max_eval_batches, geometry=True)
-            train = report(np.concatenate(ep_pred), np.concatenate(ep_target), class_names)
             lora = list(lora_effective_ranks(model).values())
             row = {"epoch": epoch, "step": step, "complete": done_batches == epoch_batches, "batches": done_batches,
                    "lr": sched.get_last_lr()[0], "sec": round(time.time() - t0, 1),
-                   "train_loss": float(np.mean(ep_loss)), "train_acc": train["accuracy"],
-                   "train_macro_f1": train["macro_f1"], "train_erank": ep_pooled.effective_rank(),
-                   "dev_loss": dev["loss"], "dev_acc": dev["accuracy"], "dev_macro_f1": dev["macro_f1"],
+                   "train_loss": float(np.mean(ep_loss)), "dev_loss": dev["loss"],
                    **{f"dev_{k}": v for k, v in dev.items() if k.startswith("erank")}}
+            if ep_pred:
+                train = report(np.concatenate(ep_pred), np.concatenate(ep_target), class_names)
+                row.update(train_acc=train["accuracy"], train_macro_f1=train["macro_f1"],
+                           train_erank=ep_pooled.effective_rank(), dev_acc=dev["accuracy"], dev_macro_f1=dev["macro_f1"])
+            else:
+                row["dev_per"] = dev["per"]
             if ep_aux:
                 row["train_aux_loss"] = float(np.mean(ep_aux))
             if lora:
@@ -205,7 +228,7 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
             epoch_log.flush()
             print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}, flush=True)
             torch.save({"trainable": trainable_state(model), "epoch": epoch, "step": step,
-                        "dev_macro_f1": dev["macro_f1"], **run_info}, run_dir / "epochs" / f"epoch_{epoch:03d}.pt")
+                        "dev_macro_f1": dev["score"], **run_info}, run_dir / "epochs" / f"epoch_{epoch:03d}.pt")
         epoch += 1
 
     ckpt = torch.load(run_dir / "best.pt", map_location="cpu")
@@ -213,6 +236,8 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
     results = {"best_step": ckpt["step"], "dev_macro_f1": ckpt["dev_macro_f1"]}
     for name, loader in test_loaders.items():
         results[name] = evaluate(model, loader, device, class_names, loss_fn, cfg.max_eval_batches)
-        print(f"{name}: acc {results[name]['accuracy']:.4f}  macro-F1 {results[name]['macro_f1']:.4f}", flush=True)
+        r = results[name]
+        print(f"{name}: " + (f"PER {r['per']:.4f}" if "per" in r else f"acc {r['accuracy']:.4f}  macro-F1 {r['macro_f1']:.4f}"),
+              flush=True)
     (run_dir / "results.json").write_text(json.dumps(results, indent=1))
     return results

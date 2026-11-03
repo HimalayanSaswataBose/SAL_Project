@@ -19,7 +19,8 @@ the base condition, since SSL and VICReg need trainable encoder weights.
 patch: AST-style spectrogram patches), and patch runs live under <encoder>_patch.
 
 --mirror keeps a copy of every run's small files (config, logs, epochs.jsonl, results.json,
-console log; refreshed every 5 min; best.pt once the run ends) under a second root, plus a
+console log; refreshed every 5 min; best.pt once the run ends, unless --no-mirror-best) under a
+second root, plus a
 location.txt naming the node and directory that hold the full run (with per-epoch checkpoints).
 This is for node-local --runs such as /scratch: the mirror in home is visible from every node.
 
@@ -78,7 +79,14 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "emotion": ("tasks.emotion.train", [], "emotion"),  # log-mel only: the no-pitch control
     "emotion:pitch": ("tasks.emotion.train", ["--use-pitch"], "emotion"),  # the final emotion runs
     "speaker_id": ("tasks.speaker_id.train", [], "speaker_id"),
+    # one-to-one protocols of the data-matched baselines and keyword spotting (2026-11-03)
+    "phoneme_ctc": ("tasks.phoneme_ctc.train", [], "phoneme_ctc"),
+    "speaker_cpc": ("tasks.speaker_cpc.train", [], "speaker_cpc"),
+    "emotion_random": ("tasks.emotion_random.train", [], "emotion_random"),            # baseline architectures
+    "emotion_random:pitch": ("tasks.emotion_random.train", ["--use-pitch"], "emotion_random"),  # our Conformer
+    "kws": ("tasks.kws.train", [], "kws"),
 }
+ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base"}  # as common/cli.py encoder_dir
 
 
 def lr_tag(lr):
@@ -90,7 +98,9 @@ def plan(args):
     module, extra, group = TASKS[args.task]
     frontend = getattr(args, "frontend", "fbank")
     mode = getattr(args, "mode", "lora")
-    encoder_dir = args.encoder if frontend == "fbank" else f"{args.encoder}_{frontend}"  # as common/cli.py
+    arch = getattr(args, "arch", "conformer")
+    encoder_dir = (ARCH_DIR[arch] if arch != "conformer"  # as common/cli.py
+                   else args.encoder if frontend == "fbank" else f"{args.encoder}_{frontend}")
     rel = Path("_smoke" if args.smoke else "") / group / encoder_dir
     conditions = [c for c in args.conditions if c == "base"] if mode == "head" else args.conditions
     jobs = []
@@ -105,7 +115,9 @@ def plan(args):
                 cmd = [sys.executable, "-m", module, *extra, "--mode", mode, *(["--rank", str(rank)] if rank else []),
                        "--encoder", args.encoder, "--frontend", frontend, "--seed", str(args.seed), *flags,
                        "--out", str(out)] + (["--lr", repr(lr)] if lr else [])
-                if mode == "full":  # the LoRA runs' batch (segment tasks): the heaviest d1024_L4 LoRA
+                if arch != "conformer":
+                    cmd += ["--arch", arch]
+                if mode == "full" and arch == "conformer":  # the LoRA runs' batch (segment tasks): the heaviest d1024_L4 LoRA
                     cmd += ["--max-frames", str(FULL_FRAMES)]  # run peaked at 4.8 GB, + ~1.6 GB of weights/Adam
                 if args.smoke:
                     cmd += ["--smoke", "--device", "cpu"]
@@ -138,11 +150,14 @@ def log(msg):
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
+MIRROR_BEST = True  # --no-mirror-best: checkpoints stay on --runs only (node-local scratch)
+
+
 def mirror(job, final=False):
     if job["mirror"] is None:
         return
     job["mirror"].mkdir(parents=True, exist_ok=True)
-    for name in MIRROR_FILES + (("best.pt",) if final else ()):
+    for name in MIRROR_FILES + (("best.pt",) if final and MIRROR_BEST else ()):
         if (job["out"] / name).exists():
             shutil.copy2(job["out"] / name, job["mirror"] / name)
     (job["mirror"] / "location.txt").write_text(f"{socket.gethostname()}:{job['out']}\n")
@@ -232,6 +247,8 @@ def main():
     p.add_argument("--conditions", type=lambda s: s.split(","), default=list(CONDITIONS),
                    help=f"comma-separated subset of {','.join(CONDITIONS)}")
     p.add_argument("--encoder", default="d1024_L4")
+    p.add_argument("--arch", choices=["conformer", *ARCH_DIR], default="conformer",
+                   help="a baseline architecture (encoder/arch.py) instead of the Conformer")
     p.add_argument("--frontend", choices=["fbank", "patch"], default="fbank",
                    help="encoder front end: filterbank frames + conv subsampling, or AST-style patches")
     p.add_argument("--seed", type=int, default=0, help="the run seed, W0 included (replicates: 1, 2, ...)")
@@ -240,6 +257,8 @@ def main():
                         "runs are then named ..._lr<lr>")
     p.add_argument("--runs", default=str(ROOT / "runs"), help="root the runs are written to")
     p.add_argument("--mirror", default=None, help="second root holding a copy of each run's small files")
+    p.add_argument("--no-mirror-best", action="store_true",
+                   help="do not copy best.pt to --mirror: every checkpoint stays under --runs")
     p.add_argument("--lanes", type=int, default=None, help="runs at once per GPU (default 2; 1 for --mode full)")
     p.add_argument("--num-workers", type=int, default=3,
                    help="data workers per run; fixed because training crops are drawn per worker")
@@ -252,6 +271,8 @@ def main():
     p.add_argument("--smoke", action="store_true", help="tiny encoder, 3 steps per run, on CPU, under <runs>/_smoke")
     args = p.parse_args()
     assert set(args.conditions) <= set(CONDITIONS), args.conditions
+    global MIRROR_BEST
+    MIRROR_BEST = not args.no_mirror_best
     if args.report:
         return report(args)
 
@@ -284,11 +305,12 @@ def main():
     for j in todo:
         q.put(j)
     took = {}  # longest wall time of a finished run, by kind; seeded from this task's earlier runs
-    full = argparse.Namespace(**{**vars(args), "conditions": list(CONDITIONS), "ranks": list(RANKS)})
-    for j in plan(full):  # every condition and rank of this task, whatever --conditions/--ranks select
-        sec = run_seconds(j)
-        if sec:
-            took[kind(j)] = max(took.get(kind(j), 0), sec + 120)  # + test evaluation and start-up
+    for seed in dict.fromkeys([args.seed, 0]):  # a new seed starts from seed 0's run times
+        full = argparse.Namespace(**{**vars(args), "conditions": list(CONDITIONS), "ranks": list(RANKS), "seed": seed})
+        for j in plan(full):  # every condition and rank of this task, whatever --conditions/--ranks select
+            sec = run_seconds(j)
+            if sec and (seed == args.seed or kind(j) not in took):
+                took[kind(j)] = max(took.get(kind(j), 0), sec + 120)  # + test evaluation and start-up
     state = {"failed": failed, "deferred": [], "took": took, "deadline": args.deadline}
     threads = [threading.Thread(target=lane, args=(d, q, workers, state)) for d in lanes]
     for t in threads:

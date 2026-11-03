@@ -1,0 +1,51 @@
+{
+ "classes": [
+  "ANG",
+  "DIS",
+  "FEA",
+  "HAP",
+  "NEU",
+  "SAD"
+ ],
+ "unit": "utterance (whole clip)",
+ "label": "intended (displayed) emotion",
+ "rule": "random 70/15/15 of clips, stratified by emotion (SepTr protocol; its split is unpublished)",
+ "leakage": "random clip split: every actor (and sentence) occurs in train, dev and test",
+ "sources": {
+  "train": "cremad/all",
+  "dev": "cremad/all",
+  "test": "cremad/all"
+ },
+ "counts": {
+  "train": {
+   "ANG": 889,
+   "DIS": 889,
+   "FEA": 889,
+   "HAP": 889,
+   "NEU": 761,
+   "SAD": 889,
+   "clips": 5206,
+   "actors": 91
+  },
+  "dev": {
+   "ANG": 191,
+   "DIS": 191,
+   "FEA": 191,
+   "HAP": 191,
+   "NEU": 163,
+   "SAD": 190,
+   "clips": 1117,
+   "actors": 91
+  },
+  "test": {
+   "ANG": 191,
+   "DIS": 191,
+   "FEA": 191,
+   "HAP": 191,
+   "NEU": 163,
+   "SAD": 190,
+   "clips": 1117,
+   "actors": 91
+  }
+ }
+}

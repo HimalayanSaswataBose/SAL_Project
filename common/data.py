@@ -46,6 +46,20 @@ class FeatureStore:
         return self.fbank[o + start:o + end], self.pitch[o + start:o + end]
 
 
+class WaveStore:
+    """int16 waveforms of a split (precompute/waveforms.py), rows aligned with index.parquet."""
+
+    def __init__(self, source):
+        d = FEAT / source
+        self.wave = np.load(d / "wave.npy", mmap_mode="r")
+        self.offsets = np.load(d / "wave_offsets.npy")
+
+    def span(self, utt, start, end):
+        """Samples [start, end) of row `utt` (clipped to the utterance), as float32 in [-1, 1)."""
+        o, n = self.offsets[utt]
+        return self.wave[o + start:o + min(end, n)].astype(np.float32) / 32768.0
+
+
 def global_norm():
     stats = json.loads((FEAT / NORM_SOURCE / "stats.json").read_text())
     return np.asarray(stats["mean"], np.float32), np.asarray(stats["std"], np.float32)
@@ -68,19 +82,28 @@ def pitch_channels(p):
     return (out - PITCH_MEAN) / PITCH_STD
 
 
+HOP = 160  # samples per 10 ms frame: a span of frames [s, e) is samples [160 s, 160 e)
+
+
 class _Base(torch.utils.data.Dataset):
-    def __init__(self, task, split, use_pitch=False, in_memory=False):
+    """input = "fbank" (normalised log-mel, + pitch with use_pitch) or "wave" (the samples of the same
+    frame span, for the waveform encoders); spans and crops are always given in 10 ms frames."""
+
+    def __init__(self, task, split, use_pitch=False, in_memory=False, input="fbank"):
         self.meta = task_meta(task)
         self.store = FeatureStore(self.meta["sources"][split], in_memory)
         self.table = load_table(task, split)
         self.mean, self.std = global_norm()
-        self.use_pitch = use_pitch
+        self.use_pitch, self.input = use_pitch, input
+        self.waves = WaveStore(self.meta["sources"][split]) if input == "wave" else None
 
     @property
     def feat_dim(self):
-        return 80 + 2 * self.use_pitch
+        return 1 if self.input == "wave" else 80 + 2 * self.use_pitch
 
     def features(self, utt, start, end):
+        if self.waves is not None:
+            return self.waves.span(utt, HOP * start, HOP * end)
         fb, p = self.store.span(utt, start, end)
         x = (fb.astype(np.float32) - self.mean) / self.std
         return np.concatenate([x, pitch_channels(p)], axis=1) if self.use_pitch else x
@@ -118,11 +141,17 @@ class SpanDataset(_Base):
         return self.features(self.utt[i], s, e), self.labels[i]
 
 
+def padded(xs):
+    """(B, T, C) features or (B, S) waveforms, zero-padded, and their lengths."""
+    lengths = torch.tensor([len(x) for x in xs])
+    out = torch.zeros(len(xs), int(lengths.max()), *xs[0].shape[1:])
+    for b, x in enumerate(xs):
+        out[b, : len(x)] = torch.from_numpy(np.ascontiguousarray(x))
+    return out, lengths
+
+
 def collate_spans(items):
-    lengths = torch.tensor([len(x) for x, _ in items])
-    feats = torch.zeros(len(items), int(lengths.max()), items[0][0].shape[1])
-    for b, (x, _) in enumerate(items):
-        feats[b, : len(x)] = torch.from_numpy(x)
+    feats, lengths = padded([x for x, _ in items])
     return {"feats": feats, "lengths": lengths, "labels": torch.tensor([y for _, y in items])}
 
 
@@ -164,3 +193,30 @@ def collate_segments(items):
     cat = lambda xs: torch.from_numpy(np.concatenate(xs).astype(np.int64))
     return {"feats": feats, "lengths": lengths, "seg_batch": cat(seg_b), "seg_start": cat(seg_s),
             "seg_end": cat(seg_e), "labels": cat(seg_y)}
+
+
+class CTCDataset(_Base):
+    """Whole utterances with their phone sequence (task phoneme_ctc: phones, phone_offsets)."""
+
+    def __init__(self, task, split, **kw):
+        super().__init__(task, split, **kw)
+        t = self.table
+        self.utt, self.end = t["utt"], t["end"]
+        self.seqs = np.split(t["phones"].astype(np.int64), t["phone_offsets"][1:-1])
+        self.labels = np.zeros(len(self.utt), np.int64)  # no per-item class: the trainer scores PER
+
+    def __len__(self):
+        return len(self.utt)
+
+    def lengths(self):
+        return self.end.astype(np.int64)
+
+    def __getitem__(self, i):
+        return self.features(self.utt[i], 0, int(self.end[i])), self.seqs[i]
+
+
+def collate_ctc(items):
+    feats, lengths = padded([x for x, _ in items])
+    seqs = [y for _, y in items]
+    return {"feats": feats, "lengths": lengths, "targets": torch.from_numpy(np.concatenate(seqs)),
+            "target_lengths": torch.tensor([len(y) for y in seqs]), "labels": torch.zeros(len(items), dtype=torch.long)}

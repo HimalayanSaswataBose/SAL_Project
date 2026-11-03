@@ -12,6 +12,7 @@ from common.lora import configure_encoder
 from common.model import TaskModel
 from common.ssl import MaskedReconstruction
 from common.trainer import TrainConfig
+from encoder.arch import ARCHS, LORA_TARGETS, build_arch
 from encoder.build import build_encoder, fingerprint
 from encoder.configs import CONFIGS, DEFAULT
 from encoder.conformer import FRONTENDS
@@ -19,8 +20,14 @@ from encoder.conformer import FRONTENDS
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def encoder_dir(encoder, frontend):
-    """Run-directory level for the encoder: d1024_L4 (filterbank front end), d1024_L4_patch."""
+ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base"}
+
+
+def encoder_dir(encoder, frontend, arch="conformer"):
+    """Run-directory level for the encoder: d1024_L4 (filterbank front end), d1024_L4_patch, or the
+    baseline architecture (hubert_base, cpc, vit_base)."""
+    if arch != "conformer":
+        return ARCH_DIR[arch]
     return encoder if frontend == "fbank" else f"{encoder}_{frontend}"
 
 
@@ -30,6 +37,9 @@ def parser(task, defaults):
                    help="lora: adapters on frozen W0; full: full-rank baseline; head: decoder-only probe")
     p.add_argument("--rank", type=int, default=16)
     p.add_argument("--encoder", default=DEFAULT, choices=[*CONFIGS, "smoke"])
+    p.add_argument("--arch", choices=ARCHS, default="conformer",
+                   help="encoder architecture: our Conformer (--encoder, --frontend) or a baseline's "
+                        "(hubert, cpc, vit: encoder/arch.py)")
     p.add_argument("--frontend", choices=FRONTENDS, default="fbank",
                    help="fbank: log-mel filterbank frames through the conv subsampler; patch: AST-style "
                         "linear embedding of 7x16 spectrogram patches (encoder/conformer.py)")
@@ -75,7 +85,8 @@ def stream_seed(seed, stream):
     return int(np.random.SeedSequence([seed, STREAMS[stream]]).generate_state(1)[0])
 
 
-def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decoder_kw=None):
+def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decoder_kw=None, model_kw=None,
+          arch_kw=None):
     """One seed drives everything: W0 = f(--seed); python/numpy/torch (CPU and every GPU: LoRA and
     decoder init, dropout, SpecAugment, SSL masks, DataLoader worker seeds -> training crops) from
     stream_seed(seed, "train"); the SSL head from its own stream; batch order from
@@ -85,12 +96,18 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     train_seed = stream_seed(args.seed, "train")
     random.seed(train_seed)
     np.random.seed(train_seed)  # generate_state gives uint32, within numpy's range
-    encoder = build_encoder(args.encoder, seed=args.seed, in_dim=feat_dim, frontend=args.frontend)
+    arch = getattr(args, "arch", "conformer")
+    if arch == "conformer":
+        encoder = build_encoder(args.encoder, seed=args.seed, in_dim=feat_dim, frontend=args.frontend)
+        targets = lora_cfg["targets"]
+    else:  # a baseline's architecture; its own LoRA targets (attention, or every matrix for CPC)
+        encoder = build_arch(arch, seed=args.seed, small=args.smoke, **(arch_kw or {}))
+        targets = LORA_TARGETS[arch]
     w0 = fingerprint(encoder)
     torch.manual_seed(train_seed)
     rank = args.rank if args.mode == "lora" else None
     alpha = None if rank is None else lora_cfg["alpha_per_sqrt_rank"] * math.sqrt(rank)  # see tasks/phoneme/lora.py
-    configure_encoder(encoder, args.mode, lora_cfg["targets"], rank, alpha, lora_cfg["dropout"])
+    configure_encoder(encoder, args.mode, targets, rank, alpha, lora_cfg["dropout"])
     # Always attached: with weight 0 it only monitors collapse (per-block temporal std, frame cosine),
     # so runs with and without VICReg log the same statistics. A frozen encoder (--mode head) has
     # nothing to regularise.
@@ -100,23 +117,28 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
     ac = AntiCollapse(layers, weight=args.ac_weight if vicreg else 0.0, cov_weight=args.ac_cov,
                       unif_weight=args.ac_uniformity, gamma=args.ac_gamma)
     ssl = None
+    assert arch == "conformer" or (args.ssl == "none" and args.anticollapse == "none"), \
+        "SSL and VICReg are implemented for the Conformer only; the baseline architectures run the base condition"
     if args.ssl == "masked_recon" and args.mode != "head":  # needs trainable encoder weights
         with torch.random.fork_rng():  # own RNG stream: the decoder below gets the same init with or without SSL
             torch.manual_seed(stream_seed(args.seed, "ssl_head"))
             ssl = MaskedReconstruction(encoder.cfg.d_model, mask_prob=args.ssl_mask_prob, span=args.ssl_span,
                                        weight=args.ssl_weight)
-    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), anticollapse=ac, ssl=ssl)
+    model = TaskModel(encoder, n_classes, kind, **(decoder_kw or {}), **(model_kw or {}), anticollapse=ac, ssl=ssl)
     lr = args.lr or (3e-4 if args.mode == "full" else 1e-3)
     cfg = TrainConfig(max_steps=args.max_steps, lr=lr, eval_every=args.eval_every, patience=args.patience,
                       device=args.device, max_eval_batches=2 if args.smoke else 0)
-    name = args.out or ROOT / "runs" / (run_group or task) / encoder_dir(args.encoder, args.frontend) / (
+    name = args.out or ROOT / "runs" / (run_group or task) / encoder_dir(args.encoder, args.frontend, arch) / (
         f"{args.mode}" + (f"_r{rank}" if rank else "") + f"_s{args.seed}"
         + ("_pitch" if args.use_pitch else "") + ("_vicreg" if vicreg else "") + ("_mrec" if ssl else "")
         + ("_smoke" if args.smoke else ""))
     info = {"task": task, "mode": args.mode, "rank": rank,
             "lora": dict(lora_cfg, alpha=alpha, scale=alpha / rank) if rank else None,
-            "encoder": {"name": args.encoder, "frontend": args.frontend, "seed": args.seed, "in_dim": feat_dim,
+            "encoder": {"name": args.encoder if arch == "conformer" else encoder.cfg.name, "arch": arch,
+                        "frontend": args.frontend if arch == "conformer" else encoder.cfg.input,
+                        "seed": args.seed, "in_dim": feat_dim, "arch_kw": arch_kw or {},
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
+            "model_kw": model_kw or {},
             "seed": args.seed, "stream_seeds": {s: stream_seed(args.seed, s) for s in STREAMS},
             "num_workers": args.num_workers,  # training crops are drawn per data worker
             "use_pitch": args.use_pitch, "decoder": decoder_kw or {},

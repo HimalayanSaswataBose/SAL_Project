@@ -1,0 +1,60 @@
+{
+ "classes": [
+  "backward",
+  "bed",
+  "bird",
+  "cat",
+  "dog",
+  "down",
+  "eight",
+  "five",
+  "follow",
+  "forward",
+  "four",
+  "go",
+  "happy",
+  "house",
+  "learn",
+  "left",
+  "marvin",
+  "nine",
+  "no",
+  "off",
+  "on",
+  "one",
+  "right",
+  "seven",
+  "sheila",
+  "six",
+  "stop",
+  "three",
+  "tree",
+  "two",
+  "up",
+  "visual",
+  "wow",
+  "yes",
+  "zero"
+ ],
+ "unit": "clip (about 1 s)",
+ "rule": "official validation_list / testing_list",
+ "sources": {
+  "train": "speech_commands/v0.02",
+  "dev": "speech_commands/v0.02",
+  "test": "speech_commands/v0.02"
+ },
+ "counts": {
+  "train": {
+   "clips": 84843,
+   "speakers": 2112
+  },
+  "dev": {
+   "clips": 9981,
+   "speakers": 256
+  },
+  "test": {
+   "clips": 11005,
+   "speakers": 250
+  }
+ }
+}

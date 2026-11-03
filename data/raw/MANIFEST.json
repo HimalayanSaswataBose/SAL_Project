@@ -89,5 +89,12 @@
   "algo": "sha256",
   "digest": "0515c9b9eb7b25b5f102942cef65aa8b532b47cb17edf85dd90e255cb4fbe20d",
   "verified_against_published": false
+ },
+ "data/raw/speech_commands/speech_commands_v0.02.tar.gz": {
+  "url": "http://download.tensorflow.org/data/speech_commands_v0.02.tar.gz",
+  "bytes": 2428923189,
+  "algo": "sha256",
+  "digest": "af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58",
+  "verified_against_published": false
  }
 }

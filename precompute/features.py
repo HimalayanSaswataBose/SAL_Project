@@ -123,13 +123,61 @@ def cremad(_split=None):
     return rows, groups, 2.0
 
 
-READERS = {"librispeech": librispeech, "cremad": cremad}
+def speech_commands(_split=None):
+    """Speech Commands v0.02 (Warden, 2018), straight from the .tar.gz: the 35 word folders (the
+    _background_noise_ recordings are left out), with the official validation and testing lists.
+    utt_id is '<word>/<file>' and speaker the file's speaker hash. Groups are word folders (the tar's
+    order); no pitch is computed (ceiling None), since keyword spotting does not use it."""
+    path = RAW / "speech_commands" / "speech_commands_v0.02.tar.gz"
+    lists, rows = {}, []
+    with tarfile.open(path, "r|gz") as tf:
+        for m in tf:
+            name = m.name[2:] if m.name.startswith("./") else m.name
+            if name in ("validation_list.txt", "testing_list.txt"):
+                lists[name.split("_")[0]] = set(tf.extractfile(m).read().decode().split())
+            elif m.isfile() and name.endswith(".wav") and not name.startswith("_background_noise_"):
+                info = sf.info(io.BytesIO(tf.extractfile(m).read()))
+                assert info.samplerate == SR and info.channels == 1, name
+                word, file = name.split("/")
+                rows.append({"utt_id": name, "word": word, "speaker": file.split("_nohash_")[0],
+                             "n_samples": info.frames, "duration": info.frames / SR})
+    for r in rows:
+        r["split"] = ("validation" if r["utt_id"] in lists["validation"]
+                      else "testing" if r["utt_id"] in lists["testing"] else "train")
+    pos = {r["utt_id"]: i for i, r in enumerate(rows)}
+
+    def groups(skip):
+        current, buf = None, []
+        with tarfile.open(path, "r|gz") as tf:
+            for m in tf:
+                name = m.name[2:] if m.name.startswith("./") else m.name
+                if name not in pos:
+                    continue
+                word = name.split("/")[0]
+                if word != current:
+                    if buf:
+                        yield current, buf
+                    current, buf = word, []
+                if word in skip:
+                    continue
+                x, sr = sf.read(io.BytesIO(tf.extractfile(m).read()), dtype="int16")
+                buf.append((pos[name], x))
+        if buf:
+            yield current, buf
+
+    return rows, groups, None
+
+
+READERS = {"librispeech": librispeech, "cremad": cremad, "speech_commands": speech_commands}
 
 
 # ---------------------------------------------------------------- writer
 
 def process_speaker(speaker, items, ceiling_factor):
     """Pitch range from pass 1, then fbank + pass-2 pitch for every utterance of one speaker."""
+    if ceiling_factor is None:  # a corpus without pitch (speech_commands): zeros = unvoiced
+        return speaker, 0.0, 0.0, [(i, f, np.zeros((len(f), 2), np.float16))
+                                   for i, x in items for f in [fbank.fbank(x)]], 0
     lo, hi = pitch.speaker_range([x for _, x in items], SR, ceiling_factor)
     out, failures = [], 0
     for i, x in items:

@@ -11,6 +11,22 @@ the same W0. English only.
 | `intonation` | pause-delimited phrase | fall / level / rise | 102,757 / 5,229 / 5,494 | same; train is 67% fall, 10% level, 23% rise |
 | `emotion` | clip | ANG DIS FEA HAP NEU SAD | 5,801 / 819 / 820 | CREMA-D by actor, 5M+5F dev and test |
 | `speaker_id` | utterance | 209 speakers | 15,465 / 1,045 / 4,180 | one held-out chapter (other session) per speaker: 20 test + 5 dev utterances; train = the other chapters |
+| `kws` | clip (~1 s) | 35 words | 84,843 / 9,981 / 11,005 | Speech Commands v0.02 official lists (speakers do not cross splits); replaced intonation (2026-11-03) |
+
+One-to-one protocols of the data-matched baselines (2026-11-03; each baseline's own split and
+metric, leakage included):
+
+| Task | Protocol | Train / dev / test | Baseline (published) |
+|---|---|---|---|
+| `phoneme_ctc` | SUPERB phoneme recognition: whole utterances, no phone boundaries, weighted layer sum + linear CTC, PER | 28,538 / 2,703 / 2,620 utterances | HuBERT Base pre-trained on LibriSpeech-100 h only: 13.89 |
+| `speaker_cpc` | CPC's random utterance split of train-clean-100, 251 speakers; 1.28 s windows (`test`) and whole utterances (`test_utt`), accuracy | 20,547 utt. / 21,373 win. / 53,548 win. | CPC trained end to end: 98.5% |
+| `emotion_random` | CREMA-D clips at random 70/15/15 per emotion (SepTr), actors shared; accuracy | 5,206 / 1,117 / 1,117 | ViT trained from scratch (SepTr): 67.81% |
+
+The baselines' architectures run on the same capacity axis (head / LoRA r8-r256 / full) with
+`--arch hubert|cpc|vit` (`encoder/arch.py`): HuBERT Base (torchaudio, waveform, 94.4M), CPC (5 conv
+layers + GRU on the waveform, ~5.8M; LoRA on every conv and GRU matrix, as it has no attention) and an
+AST-style ViT on log-mel patches (~86M). The waveform encoders read `wave.npy` (int16, decoded by
+`python -m precompute.waveforms`). Driver: `analysis/results/baselines_chain.py`.
 
 Every system is compared within one dataset; there is no cross-corpus test. `python -m precompute.audit`
 confirms: no speaker/actor overlap between splits, no speaker-ID dev or test session in training,

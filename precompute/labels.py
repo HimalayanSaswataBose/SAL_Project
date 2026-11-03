@@ -310,10 +310,153 @@ def emotion():
     (TASKS / "emotion" / "meta.json").write_text(json.dumps(meta, indent=1))
 
 
+# ---------------------------------------------------------------- one-to-one protocols (2026-11-03)
+# The user asked for baselines matched in size (~100M) and training data, and for our models to be
+# scored on each baseline's own protocol, leakage included. Each builder below writes a separate task.
+
+CPC_WINDOW = 128  # frames = 20480 samples = 1.28 s, the CPC_audio evaluation window
+
+
+def phoneme_ctc():
+    """Phone sequences per utterance for CTC (SUPERB phoneme recognition protocol: train-clean-100 /
+    dev-clean / test-clean, no boundaries, PER). Phones are the MFA alignment's 39 ARPAbet phones in
+    order, [SIL] and [UNK] dropped; rows are whole utterances (start 0, end n_frames)."""
+    meta = {"classes": PHONES, "unit": "utterance (phone sequence)", "blank": len(PHONES),
+            "rule": "MFA phones in order, [SIL]/[UNK] removed; SUPERB PR splits", "sources": {}, "counts": {}}
+    for split, ls in LS_SPLITS.items():
+        index, ali = load_index(f"librispeech/{ls}"), alignments(split)
+        rows, seqs = [], []
+        for row, uid in enumerate(index.utt_id):
+            if uid in ali:
+                ph = ali[uid][0]
+                ph = ph[ph >= 0]
+                if len(ph):
+                    rows.append(row)
+                    seqs.append(ph.astype(np.int16))
+        rows = np.array(rows, np.int64)
+        offsets = np.concatenate([[0], np.cumsum([len(q) for q in seqs])]).astype(np.int64)
+        save("phoneme_ctc", split, utt=rows.astype(np.int32), start=np.zeros(len(rows), np.int32),
+             end=index.n_frames.to_numpy()[rows].astype(np.int32), label=np.zeros(len(rows), np.int16),
+             phones=np.concatenate(seqs), phone_offsets=offsets)
+        meta["sources"][split] = f"librispeech/{ls}"
+        meta["counts"][split] = {"utterances": int(len(rows)), "phones": int(offsets[-1])}
+        print(f"  phoneme_ctc {split}: {meta['counts'][split]}")
+    (TASKS / "phoneme_ctc" / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
+def windows(rows, n_frames, size=CPC_WINDOW):
+    """Non-overlapping `size`-frame windows of each row (a final partial window is dropped)."""
+    utt, start = [], []
+    for r in rows:
+        for s in range(0, int(n_frames[r]) - size + 1, size):
+            utt.append(r)
+            start.append(s)
+    return np.array(utt, np.int64), np.array(start, np.int64)
+
+
+def speaker_cpc():
+    """CPC's LibriSpeech-100 split (van den Oord et al., 2018): 251 speakers, utterances drawn at random,
+    so every test speaker and session is also in training. Dev = 10% of the CPC train utterances per
+    speaker (the CPC readme asks for a validation set from the training files). Train rows are whole
+    utterances; dev and test rows are non-overlapping 1.28 s windows (CPC_audio's evaluation unit);
+    test_utt keeps the whole test utterances."""
+    rng = np.random.default_rng(SEED)
+    index = load_index("librispeech/train-clean-100")
+    row_of = {u: i for i, u in enumerate(index.utt_id)}
+    lists = {k: (RAW / "cpc_split" / f"{k}_split.txt").read_text().split() for k in ("train", "test")}
+    speakers = sorted({u.split("-")[0] for u in lists["train"]}, key=int)
+    label_of = {s: i for i, s in enumerate(speakers)}
+    train_rows = np.array([row_of[u] for u in lists["train"]], np.int64)
+    dev_rows = []
+    for s in speakers:
+        mine = train_rows[index.speaker.to_numpy()[train_rows] == s]
+        dev_rows.extend(rng.permutation(mine)[: max(1, round(0.1 * len(mine)))])
+    dev_rows = np.sort(np.array(dev_rows, np.int64))
+    train_rows = np.sort(np.setdiff1d(train_rows, dev_rows))
+    test_rows = np.sort(np.array([row_of[u] for u in lists["test"]], np.int64))
+    nf = index.n_frames.to_numpy()
+    lab = lambda rows: np.array([label_of[s] for s in index.speaker.to_numpy()[rows]], np.int16)
+    meta = {"classes": speakers, "unit": "utterance (train, test_utt); 1.28 s window (dev, test)",
+            "source": "librispeech/train-clean-100", "window_frames": CPC_WINDOW,
+            "rule": "CPC train/test split (CPC_audio Google Drive); dev = 10% of CPC train per speaker",
+            "leakage": "random utterance split: test speakers and recording sessions also occur in training",
+            "sources": {}, "counts": {}}
+    for split, rows in (("train", train_rows), ("dev", dev_rows), ("test", test_rows), ("test_utt", test_rows)):
+        if split in ("dev", "test"):
+            utt, start = windows(rows, nf)
+            end = start + CPC_WINDOW
+        else:
+            utt, start, end = rows, np.zeros(len(rows), np.int64), nf[rows]
+        save("speaker_cpc", split, utt=utt.astype(np.int32), start=start.astype(np.int32),
+             end=end.astype(np.int32), label=lab(utt))
+        meta["sources"][split] = "librispeech/train-clean-100"
+        meta["counts"][split] = {"items": int(len(utt)), "utterances": int(len(rows))}
+        print(f"  speaker_cpc {split}: {meta['counts'][split]}")
+    (TASKS / "speaker_cpc" / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
+def emotion_random():
+    """CREMA-D split at random into 70 / 15 / 15 % of clips, stratified by emotion, as in SepTr
+    (Ristea et al., 2022), whose split files are not published: actors are shared across splits.
+    Same clips, labels and exclusions as the emotion task."""
+    rng = np.random.default_rng(SEED)
+    index = load_index("cremad/all")
+    ok = (index.sha256_matches_official & ~index.utt_id.isin(CREMAD_BAD) & (index.duration >= 0.5)).to_numpy()
+    label = np.array([EMOTIONS.index(e) for e in index.emotion], np.int8)
+    split_rows = {"train": [], "dev": [], "test": []}
+    for c in range(len(EMOTIONS)):
+        rows = rng.permutation(np.flatnonzero(ok & (label == c)))
+        n_test = n_dev = round(0.15 * len(rows))
+        split_rows["test"].extend(rows[:n_test])
+        split_rows["dev"].extend(rows[n_test:n_test + n_dev])
+        split_rows["train"].extend(rows[n_test + n_dev:])
+    meta = {"classes": EMOTIONS, "unit": "utterance (whole clip)", "label": "intended (displayed) emotion",
+            "rule": "random 70/15/15 of clips, stratified by emotion (SepTr protocol; its split is unpublished)",
+            "leakage": "random clip split: every actor (and sentence) occurs in train, dev and test",
+            "sources": {}, "counts": {}}
+    for split, rows in split_rows.items():
+        rows = np.sort(np.array(rows, np.int64))
+        save("emotion_random", split, utt=rows.astype(np.int32), start=np.zeros(len(rows), np.int32),
+             end=index.n_frames.to_numpy()[rows].astype(np.int32), label=label[rows])
+        meta["sources"][split] = "cremad/all"
+        meta["counts"][split] = {**counts(label[rows], EMOTIONS), "clips": int(len(rows)),
+                                 "actors": int(index.speaker.iloc[rows].nunique())}
+        print(f"  emotion_random {split}: {meta['counts'][split]}")
+    (TASKS / "emotion_random" / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
+KWS_SOURCE = "speech_commands/v0.02"
+
+
+def kws():
+    """Keyword spotting, Speech Commands v0.02 (Warden, 2018): the 35 words, official validation and
+    testing lists (by speaker hash, so speakers do not cross splits); _background_noise_ unused."""
+    index = load_index(KWS_SOURCE)
+    words = sorted(index.word.unique())
+    meta = {"classes": words, "unit": "clip (about 1 s)", "rule": "official validation_list / testing_list",
+            "sources": {}, "counts": {}}
+    for split in ("train", "dev", "test"):
+        rows = np.flatnonzero(index.split.eq({"dev": "validation", "test": "testing"}.get(split, split)).to_numpy())
+        lab = np.array([words.index(w) for w in index.word.to_numpy()[rows]], np.int16)
+        save("kws", split, utt=rows.astype(np.int32), start=np.zeros(len(rows), np.int32),
+             end=index.n_frames.to_numpy()[rows].astype(np.int32), label=lab)
+        meta["sources"][split] = KWS_SOURCE
+        meta["counts"][split] = {"clips": int(len(rows)), "speakers": int(index.speaker.iloc[rows].nunique())}
+        print(f"  kws {split}: {meta['counts'][split]}")
+    (TASKS / "kws" / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
+BUILDERS = {f.__name__: f for f in (segment_tasks, intonation, speaker_id, emotion,
+                                    phoneme_ctc, speaker_cpc, emotion_random, kws)}
+
+
 def main():
-    for build in (segment_tasks, intonation, speaker_id, emotion):
-        print(build.__name__)
-        build()
+    """python -m precompute.labels [builder ...]  (default: the original four)"""
+    import sys
+    names = sys.argv[1:] or ["segment_tasks", "intonation", "speaker_id", "emotion"]
+    for name in names:
+        print(name)
+        BUILDERS[name]()
 
 
 if __name__ == "__main__":
