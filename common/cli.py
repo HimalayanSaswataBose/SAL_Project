@@ -74,6 +74,9 @@ def parser(task, defaults):
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--in-memory", action="store_true", help="load features into RAM (needs ~6 GB for train-clean-100)")
     p.add_argument("--out", default=None, help="run directory (default runs/<task>/<encoder>/<mode>_r<rank>_s<seed>)")
+    p.add_argument("--encoder-init", default=None,
+                   help="start the encoder from a pre-training checkpoint (tasks/ssl_hubert ssl_final.pt): its LoRA "
+                        "adapters or full weights are loaded onto W0 before --mode applies (head: all frozen)")
     p.add_argument("--smoke", action="store_true",
                    help="tiny encoder, a few steps on a few batches: checks the pipeline end to end on CPU")
     return p
@@ -108,6 +111,17 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
         encoder = build_arch(arch, seed=args.seed, small=args.smoke, **(arch_kw or {}))
         targets = LORA_TARGETS[arch]
     w0 = fingerprint(encoder)
+    init = getattr(args, "encoder_init", None)
+    if init:  # e.g. the self-supervised builds, probed with SUPERB's frozen-encoder protocol (--mode head)
+        from common.lora import apply_lora
+        ckpt = torch.load(init, map_location="cpu", weights_only=False)
+        icfg = ckpt["config"]
+        assert icfg["arch"] == arch and icfg["w0_fingerprint"] == w0, f"{init} was trained on another W0"
+        if icfg["mode"] == "lora":
+            apply_lora(encoder, icfg["lora_targets"], icfg["rank"], icfg["alpha"], 0.0)
+        own = dict(encoder.named_parameters())
+        for n, v in ckpt["encoder"].items():
+            own[n].data.copy_(v)
     torch.manual_seed(train_seed)
     rank = args.rank if args.mode == "lora" else None
     alpha = None if rank is None else lora_cfg["alpha_per_sqrt_rank"] * math.sqrt(rank)  # see tasks/phoneme/lora.py
@@ -143,7 +157,7 @@ def setup(task, args, lora_cfg, n_classes, kind, feat_dim, run_group=None, decod
                         "frontend": args.frontend if arch == "conformer" else encoder.cfg.input,
                         "seed": args.seed, "in_dim": feat_dim, "arch_kw": arch_kw or {},
                         "fingerprint": w0, "torch": str(torch.__version__)},  # plain str: weights_only loading
-            "model_kw": model_kw or {},
+            "model_kw": model_kw or {}, "encoder_init": init,
             "seed": args.seed, "stream_seeds": {s: stream_seed(args.seed, s) for s in STREAMS},
             "num_workers": args.num_workers,  # training crops are drawn per data worker
             "use_pitch": args.use_pitch, "decoder": decoder_kw or {},

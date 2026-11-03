@@ -110,6 +110,19 @@ class HubertEncoder(nn.Module):
         layers, out_len = self.model.extract_features(wave, lengths)
         return (layers[-1], out_len, layers) if return_layers else (layers[-1], out_len)
 
+    def front_and_lengths(self, x, lengths):
+        return self.model.feature_extractor(x, lengths)
+
+    def ssl_forward(self, x, lengths, make_mask, mask_emb):
+        """HuBERT pre-training's forward: the frames chosen by make_mask(lengths, T) are replaced by the
+        learned mask embedding after the feature projection (as fairseq's HuBERT); returns the last
+        layer, the frame lengths and the mask."""
+        feats, n = self.front_and_lengths(x, lengths)
+        h, attn = self.model.encoder._preprocess(feats, n)
+        mask = make_mask(n, h.shape[1])
+        h = torch.where(mask[..., None], mask_emb.to(h.dtype), h)
+        return self.model.encoder.transformer.get_intermediate_outputs(h, attn)[-1], n, mask
+
 
 class HubertMelEncoder(HubertEncoder):
     """HuBERT's Transformer (and feature projection) fed log-mel: each pair of 10 ms frames (2 x 80) goes
@@ -127,11 +140,14 @@ class HubertMelEncoder(HubertEncoder):
         nn.init.kaiming_normal_(self.mel_proj.weight, generator=g)
         nn.init.zeros_(self.mel_proj.bias)
 
-    def forward(self, feats, lengths, return_layers=False):
+    def front_and_lengths(self, feats, lengths):
         x = feats[..., :80]
         t = x.shape[1] // 2
-        x = self.mel_proj(x[:, : 2 * t].reshape(len(x), t, 160))
-        n = torch.div(lengths, 2, rounding_mode="floor").clamp(min=1, max=t)
+        return (self.mel_proj(x[:, : 2 * t].reshape(len(x), t, 160)),
+                torch.div(lengths, 2, rounding_mode="floor").clamp(min=1, max=t))
+
+    def forward(self, feats, lengths, return_layers=False):
+        x, n = self.front_and_lengths(feats, lengths)
         layers = self.model.encoder.extract_features(x, n)
         return (layers[-1], n, layers) if return_layers else (layers[-1], n)
 
@@ -374,11 +390,19 @@ class ConformerOn(nn.Module):
         m = F.pad(m, (0, 0, 0, max(0, need - m.shape[1])))[:, :need]
         return m.reshape(len(m), t_enc, self.rate * 80)
 
-    def forward(self, x, lengths, return_layers=False, frame_mask=None):
+    def ssl_forward(self, x, lengths, make_mask, mask_emb):
+        """HuBERT-style pre-training forward (see HubertEncoder.ssl_forward)."""
+        n = self.out_lengths(lengths)
+        mask = make_mask(n, int(n.max()))
+        h, n = self.forward(x, lengths, frame_mask=mask, mask_emb=mask_emb)
+        return h, n, mask[:, : h.shape[1]]
+
+    def forward(self, x, lengths, return_layers=False, frame_mask=None, mask_emb=None):
         h, n = self.front_frames(x, lengths)
         h = self.proj(h)
-        if frame_mask is not None:
-            h = h.masked_fill(frame_mask[:, : h.shape[1], None], 0.0)
+        if frame_mask is not None:  # masked frames: zeros (masked reconstruction) or a learned embedding
+            m = frame_mask[:, : h.shape[1], None]
+            h = h.masked_fill(m, 0.0) if mask_emb is None else torch.where(m, mask_emb.to(h.dtype), h)
         h = self.in_drop(h)
         keep = torch.arange(h.shape[1], device=h.device)[None, :] < n[:, None]
         cos, sin = self.rope(h.shape[1], h.device)
