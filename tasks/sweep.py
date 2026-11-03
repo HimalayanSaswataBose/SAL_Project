@@ -86,7 +86,8 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "emotion_random:pitch": ("tasks.emotion_random.train", ["--use-pitch"], "emotion_random"),  # our Conformer
     "kws": ("tasks.kws.train", [], "kws"),
 }
-ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base"}  # as common/cli.py encoder_dir
+ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cnn": "hubert_base_cnnlora",
+            "hubert_mel": "hubert_base_mel"}  # as common/cli.py encoder_dir
 
 
 def lr_tag(lr):

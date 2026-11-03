@@ -20,7 +20,8 @@ from encoder.conformer import FRONTENDS
 ROOT = Path(__file__).resolve().parents[1]
 
 
-ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base"}
+ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cnn": "hubert_base_cnnlora",
+            "hubert_mel": "hubert_base_mel"}
 
 
 def encoder_dir(encoder, frontend, arch="conformer"):

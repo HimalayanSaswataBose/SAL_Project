@@ -17,6 +17,7 @@ from common.cli import loader, parser, setup
 from common.data import SpanDataset, collate_spans
 from common.samplers import BucketBatchSampler, ClassBalancedBatchSampler
 from common.trainer import fit
+from encoder.arch import INPUT
 from tasks.speaker_cpc.lora import LORA
 from tasks.speaker_id.loss import build_loss as aam_loss
 
@@ -28,7 +29,7 @@ EVAL_FRAMES = 24000
 
 def main():
     args = parser(TASK, {"max_steps": 10000, "eval_every": 500, "patience": 20}).parse_args()
-    wave = args.arch in ("hubert", "cpc")
+    wave = INPUT.get(args.arch) == "wave"
     kw = {"in_memory": args.in_memory, "input": "wave" if wave else "fbank"}
     train = SpanDataset(TASK, "train", crop=CROP, train=True, **kw)
     dev, test, test_utt = (SpanDataset(TASK, s, **kw) for s in ("dev", "test", "test_utt"))

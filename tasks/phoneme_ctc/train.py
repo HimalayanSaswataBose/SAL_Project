@@ -14,6 +14,7 @@ from common.cli import loader, parser, setup, train_frames
 from common.data import CTCDataset, collate_ctc
 from common.samplers import BucketBatchSampler
 from common.trainer import fit
+from encoder.arch import INPUT
 from tasks.phoneme_ctc.lora import LORA
 
 TASK = "phoneme_ctc"
@@ -25,7 +26,7 @@ WAVE_EVAL_FRAMES = 8000
 
 def main():
     args = parser(TASK, {"max_steps": 20000, "eval_every": 1000}).parse_args()
-    wave = args.arch in ("hubert", "cpc")
+    wave = INPUT.get(args.arch) == "wave"
     kw = {"in_memory": args.in_memory, "input": "wave" if wave else "fbank"}
     train, dev, test = (CTCDataset(TASK, s, **kw) for s in ("train", "dev", "test"))
     classes = train.meta["classes"]

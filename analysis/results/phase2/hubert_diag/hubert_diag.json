@@ -1,0 +1,226 @@
+{
+ "log-mel input": {
+  "probe_acc": 0.23970358051261983,
+  "frame_cosine": 0.14248275242280214,
+  "dim": 80,
+  "train_frames": 60000,
+  "dev_frames": 40888
+ },
+ "HuBERT conv features": {
+  "probe_acc": 0.14162720619888075,
+  "frame_cosine": 0.1497241326297323,
+  "dim": 512,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT feature projection": {
+  "probe_acc": 0.1656677373422961,
+  "frame_cosine": 0.12936710246528188,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 1": {
+  "probe_acc": 0.16639623828603597,
+  "frame_cosine": 0.15504817881931862,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 2": {
+  "probe_acc": 0.1669260571542104,
+  "frame_cosine": 0.16877693633238475,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 3": {
+  "probe_acc": 0.1655352826252525,
+  "frame_cosine": 0.19104687900592884,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 4": {
+  "probe_acc": 0.16464121328520812,
+  "frame_cosine": 0.213317400837938,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 5": {
+  "probe_acc": 0.1666942613993841,
+  "frame_cosine": 0.23931053094565868,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 6": {
+  "probe_acc": 0.16421073545481638,
+  "frame_cosine": 0.2674062227209409,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 7": {
+  "probe_acc": 0.1630848703599457,
+  "frame_cosine": 0.28616489383081595,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 8": {
+  "probe_acc": 0.1630848703599457,
+  "frame_cosine": 0.30164568560818833,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 9": {
+  "probe_acc": 0.16027020762276897,
+  "frame_cosine": 0.3183472870538632,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 10": {
+  "probe_acc": 0.1606675717738998,
+  "frame_cosine": 0.34567861805359523,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 11": {
+  "probe_acc": 0.1604688896983344,
+  "frame_cosine": 0.37637435346841813,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT layer 12": {
+  "probe_acc": 0.15748865856485314,
+  "frame_cosine": 0.41010130668679873,
+  "dim": 768,
+  "train_frames": 59252,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 1": {
+  "probe_acc": 0.2994470015563429,
+  "frame_cosine": 0.1586791382326434,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 2": {
+  "probe_acc": 0.3063015331633498,
+  "frame_cosine": 0.18115884788955253,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 3": {
+  "probe_acc": 0.30838769495678664,
+  "frame_cosine": 0.20901473617802063,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 4": {
+  "probe_acc": 0.31054008410874534,
+  "frame_cosine": 0.23312943633645772,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 5": {
+  "probe_acc": 0.3124606775058777,
+  "frame_cosine": 0.25656729557861885,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 6": {
+  "probe_acc": 0.31471240769561903,
+  "frame_cosine": 0.2864243137339751,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 7": {
+  "probe_acc": 0.31587138646975066,
+  "frame_cosine": 0.3129114295045535,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 8": {
+  "probe_acc": 0.31835491241431835,
+  "frame_cosine": 0.3420288116981586,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 9": {
+  "probe_acc": 0.3178250935461439,
+  "frame_cosine": 0.36865664248665175,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 10": {
+  "probe_acc": 0.31613629590383785,
+  "frame_cosine": 0.40240919068455694,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 11": {
+  "probe_acc": 0.31577204543196796,
+  "frame_cosine": 0.42397332936525345,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "HuBERT (log-mel input) layer 12": {
+  "probe_acc": 0.31371899731779196,
+  "frame_cosine": 0.44131656711300216,
+  "dim": 768,
+  "train_frames": 59253,
+  "dev_frames": 30199
+ },
+ "Conformer front end": {
+  "probe_acc": 0.3383087400681044,
+  "frame_cosine": 0.5472738529245059,
+  "dim": 1024,
+  "train_frames": 56536,
+  "dev_frames": 17620
+ },
+ "Conformer layer 1": {
+  "probe_acc": 0.3552213393870602,
+  "frame_cosine": 0.6634235724806785,
+  "dim": 1024,
+  "train_frames": 56536,
+  "dev_frames": 17620
+ },
+ "Conformer layer 2": {
+  "probe_acc": 0.35618615209988647,
+  "frame_cosine": 0.7759756262103716,
+  "dim": 1024,
+  "train_frames": 56536,
+  "dev_frames": 17620
+ },
+ "Conformer layer 3": {
+  "probe_acc": 0.3444948921679909,
+  "frame_cosine": 0.8537927697102229,
+  "dim": 1024,
+  "train_frames": 56536,
+  "dev_frames": 17620
+ },
+ "Conformer layer 4": {
+  "probe_acc": 0.3311577752553916,
+  "frame_cosine": 0.9067330564061801,
+  "dim": 1024,
+  "train_frames": 56536,
+  "dev_frames": 17620
+ }
+}

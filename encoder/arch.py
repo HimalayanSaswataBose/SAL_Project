@@ -26,14 +26,22 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7}  # SeedSequence keys (encoder/build.py uses 3 and 4)
-ARCHS = ("conformer", *ARCH_STREAM)
-INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank"}
+# HuBERT variants for the diagnosis of its CTC results (the user, 2026-11-03), on HuBERT's own W0 stream:
+#   hubert_cnn  the same encoder, with LoRA on its 7 waveform convolutions as well as on attention
+#   hubert_mel  HuBERT's Transformer fed log-mel instead of the waveform: pairs of 10 ms log-mel frames
+#               (160 values) through one frozen random linear map to the 512-d frames its convolutions
+#               would give, at HuBERT's 20 ms rate; LoRA on attention, as for the Conformer
+ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert"}
+ARCHS = ("conformer", *ARCH_STREAM, *ALIAS)
+INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank"}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
     # no attention in CPC: every weight matrix of the encoder (convolutions and the GRU's projections)
     "cpc": ["convs.0.conv", "convs.1.conv", "convs.2.conv", "convs.3.conv", "convs.4.conv", "gru.ih", "gru.hh"],
 }
+LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
+LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
 
 
 @dataclass(frozen=True)
@@ -46,7 +54,7 @@ class ArchConfig:
 
 
 def seed_of(seed, arch):
-    return int(np.random.SeedSequence([seed, ARCH_STREAM[arch]]).generate_state(1)[0])
+    return int(np.random.SeedSequence([seed, ARCH_STREAM[ALIAS.get(arch, arch)]]).generate_state(1)[0])
 
 
 # ------------------------------------------------------------------------------------------ HuBERT
@@ -82,6 +90,31 @@ class HubertEncoder(nn.Module):
     def forward(self, wave, lengths, return_layers=False):
         layers, out_len = self.model.extract_features(wave, lengths)
         return (layers[-1], out_len, layers) if return_layers else (layers[-1], out_len)
+
+
+class HubertMelEncoder(HubertEncoder):
+    """HuBERT's Transformer (and feature projection) fed log-mel: each pair of 10 ms frames (2 x 80) goes
+    through a frozen random linear map to 512 values, the width of HuBERT's convolutional features, at
+    its 20 ms frame rate. The waveform convolutions are dropped."""
+
+    def __init__(self, dropout=0.1, small=False):
+        super().__init__(dropout, small)
+        del self.model.feature_extractor
+        self.mel_proj = nn.Linear(160, 512)
+        self.cfg = ArchConfig(self.cfg.name + "_mel", self.cfg.d_model, self.cfg.n_layers, "fbank", 20)
+
+    def init_weights(self, g):
+        super().init_weights(g)
+        nn.init.kaiming_normal_(self.mel_proj.weight, generator=g)
+        nn.init.zeros_(self.mel_proj.bias)
+
+    def forward(self, feats, lengths, return_layers=False):
+        x = feats[..., :80]
+        t = x.shape[1] // 2
+        x = self.mel_proj(x[:, : 2 * t].reshape(len(x), t, 160))
+        n = torch.div(lengths, 2, rounding_mode="floor").clamp(min=1, max=t)
+        layers = self.model.encoder.extract_features(x, n)
+        return (layers[-1], n, layers) if return_layers else (layers[-1], n)
 
 
 # ------------------------------------------------------------------------------------------ CPC
@@ -256,8 +289,8 @@ def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
     g = torch.Generator().manual_seed(seed_of(seed, arch))
     with torch.random.fork_rng(devices=[]):  # torchaudio's constructors draw from the global RNG
         torch.manual_seed(seed_of(seed, arch))
-        model = ({"hubert": HubertEncoder, "cpc": CPCEncoder}[arch](small=small) if arch != "vit"
-                 else ViTEncoder(frames, small=small))
+        model = ({"hubert": HubertEncoder, "hubert_cnn": HubertEncoder, "hubert_mel": HubertMelEncoder,
+                  "cpc": CPCEncoder}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
     model.init_weights(g)
     for p in model.parameters():
         p.requires_grad_(not freeze)

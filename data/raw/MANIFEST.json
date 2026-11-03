@@ -96,5 +96,26 @@
   "algo": "sha256",
   "digest": "af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58",
   "verified_against_published": false
+ },
+ "data/raw/cpc_split/train_split.txt": {
+  "url": "https://drive.google.com/uc?export=download&id=1ubREoLQu47_ZDn39YWv1wvVPe2ZlIZAb",
+  "bytes": 370218,
+  "algo": "sha256",
+  "digest": "c37e1c4831552fad4c9595526166fc0ff0481eed8e02622c3c5d73386cd8b62d",
+  "verified_against_published": false
+ },
+ "data/raw/cpc_split/test_split.txt": {
+  "url": "https://drive.google.com/uc?export=download&id=1vSHmncPsRY7VWWAd_BtoWs9-fQ5cBrEB",
+  "bytes": 92589,
+  "algo": "sha256",
+  "digest": "a961da3bdcd86ae56ba186e07c36e20ba6e2532f985b2b77811e9df93605770c",
+  "verified_against_published": false
+ },
+ "data/raw/cpc_split/Readme.txt": {
+  "url": "https://drive.google.com/uc?export=download&id=1Kg4EEVK_bS9OyrPl3Vn8YqPdKy7CMs7I",
+  "bytes": 819,
+  "algo": "sha256",
+  "digest": "8b8f0d14682a7107db657aae4aae7d1b1cacefb6bda2c91de0b97ef7e140b8dd",
+  "verified_against_published": false
  }
 }
