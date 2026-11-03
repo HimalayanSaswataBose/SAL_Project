@@ -1,0 +1,53 @@
+{
+ "task": "phoneme",
+ "mode": "full",
+ "rank": null,
+ "lora": null,
+ "encoder": {
+  "name": "d1024_L4",
+  "frontend": "fbank",
+  "seed": 0,
+  "in_dim": 80,
+  "fingerprint": "175038751c3d6c2ac0bb049d31582b6e35ed7ea05395d06392c089b85ec1d208",
+  "torch": "2.6.0+cu124"
+ },
+ "seed": 0,
+ "stream_seeds": {
+  "train": 3964924996,
+  "ssl_head": 3141116543
+ },
+ "num_workers": 4,
+ "use_pitch": false,
+ "decoder": {},
+ "anticollapse": {
+  "name": "monitor only",
+  "layers": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "weight": 0.0,
+  "gamma": 0.5,
+  "var_weight": 1.0,
+  "cov_weight": 0.04,
+  "uniformity_weight": 0.0
+ },
+ "ssl": null,
+ "train_config": {
+  "max_steps": 20000,
+  "lr": 0.0003,
+  "weight_decay": 0.0,
+  "warmup": 500,
+  "grad_clip": 5.0,
+  "eval_every": 1000,
+  "patience": 5,
+  "device": "cuda",
+  "max_eval_batches": 0
+ },
+ "encoder_base_params": 102293248,
+ "encoder_trainable_params": 102293248,
+ "decoder_params": 338215,
+ "aux_head_params": 0,
+ "encoder_trainable_fraction": 1.0
+}
