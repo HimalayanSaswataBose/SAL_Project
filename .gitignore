@@ -13,3 +13,6 @@ __pycache__/
 /analysis/results/*
 !/analysis/results/phase2/
 !/analysis/results/runlist.md
+
+# portable/: the Claude session bundle is built by make_session_bundle.sh and copied to the Hugging Face repo, not to git
+/portable/session/
