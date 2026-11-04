@@ -25,7 +25,9 @@ WAVE_EVAL_FRAMES = 8000
 
 
 def main():
-    args = parser(TASK, {"max_steps": 20000, "eval_every": 1000}).parse_args()
+    # patience 20 = the whole step budget (the user, 2026-11-04: higher patience, as the other one-to-one
+    # tasks): at 5, HuBERT conv-LoRA r256 stopped at step 6000 in CTC's blank-only phase, dev loss still falling
+    args = parser(TASK, {"max_steps": 20000, "eval_every": 1000, "patience": 20}).parse_args()
     wave = INPUT.get(args.arch) == "wave"
     kw = {"in_memory": args.in_memory, "input": "wave" if wave else "fbank"}
     train, dev, test = (CTCDataset(TASK, s, **kw) for s in ("train", "dev", "test"))
