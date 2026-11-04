@@ -4,6 +4,11 @@ A Conformer encoder (~100M parameters) is initialised at random and **frozen** (
 of five tasks, a separate set of LoRA adapters and a small MLP decoder are trained on top of
 the same W0. English only.
 
+**Getting started on any server:** [RUN.md](RUN.md) gives step-by-step run instructions: getting the code or
+the full copy, the environment, rebuilding the data, every experiment's commands, running on a cluster and
+reading the results. [portable/README.md](portable/README.md) covers the private Hugging Face copy (code,
+data, run results and the Claude Code session) and how to restore it elsewhere.
+
 | Task | Unit | Classes | Train / dev / test | Split rule |
 |---|---|---|---|---|
 | `phoneme` | phone segment | 39 ARPAbet | 3,528,037 / 193,644 / 189,327 | LibriSpeech train-clean-100 / dev-clean / test-clean (speaker-disjoint) |
@@ -139,11 +144,12 @@ local `/scratch` are), so the project exists in several places:
 
 | Copy | What it holds |
 |---|---|
-| `/share6/saswata.bose/SAL_Project` | main working tree for code (commits happen here); its `data/` holds only the 7 tracked provenance files plus symlinks into `~/SAL_Project/data` |
+| `/share6/saswata.bose/SAL_Project` | main working tree for code (commits happen here); `data/raw` (9.7 GiB of archives, moved here from home on 2026-11-03); `runs/` holds the seed-0 full-rank checkpoints and old pilots; `data/features` is a symlink into home |
 | `github.com/HimalayanSaswataBose/SAL_Project` (private) | code; pushed through a repo-scoped deploy key |
 | `~/git/SAL_Project.git` | bare git repo in home, readable from every node |
-| **`~/SAL_Project`** | **the only copy of the data** (raw 7.4 GB, features 6.5 GB, tasks); run training and precompute from here on any node; `runs/` land here |
-| `/scratch/saswata_bose/SAL_Project` (gnode096, local disk) | older checkout + its own `data/features`, `data/tasks` (optional fast local copy) |
+| **`~/SAL_Project`** | the copy every node runs: code, `data/features` (20 GiB: log-mel, pitch, waveforms, k-means targets), `data/tasks`; `data/raw` entries are symlinks to `/share6` (read on the login node only); `runs/` holds every run's small files |
+| `/scratch/saswata.bose/SAL_Project/runs` (each node's local disk) | full run directories, including per-epoch checkpoints, of the runs that node executed |
+| `huggingface.co/datasets/SaswataBose/SAL_Project` (private) | portable copy: code bundle, data, run results without checkpoints, Claude session (`portable/`) |
 
 Code sync: commit in `/share6`, `git push` (one push updates GitHub and the home repo),
 then `git -C ~/SAL_Project pull --ff-only` on the login node; every node sees home.
@@ -159,16 +165,19 @@ deleted from GitHub when the project ends.
 ## Environment
 
 `~/.venvs/sal` is a venv on top of `~/miniconda3/envs/apnea` (torch 2.6 + CUDA 12.4) with
-`soundfile` and `praat-parselmouth` added. On a fresh machine: `pip install -r requirements.txt`.
+`soundfile` and `praat-parselmouth` added. On a fresh machine, follow [RUN.md](RUN.md), section 2.
+`portable/requirements-lock.txt` is the full `pip freeze`.
 
 ## Rebuilding the data (CPU only)
 
 From `~/SAL_Project` (on the login node, or any compute node inside an allocation):
 
 ```
-python -m precompute.download       # ~7.9 GB, every file checked against its published checksum
-python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad librispeech:train-clean-100
+python -m precompute.download       # 9.7 GiB, every file checked against its published checksum
+python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad librispeech:train-clean-100 speech_commands
+python -m precompute.waveforms librispeech:train-clean-100 librispeech:dev-clean librispeech:test-clean   # HuBERT / CPC inputs
 python -m precompute.labels         # task tables + splits
+python -m precompute.kmeans_targets # HuBERT iteration-1 targets for tasks/ssl_hubert
 python -m precompute.audit          # leakage / balance report -> data/reports/splits_audit.json
 ```
 
@@ -247,6 +256,8 @@ Every run keeps the task's own defaults (steps, eval
 cadence, batches, loss). Early-stopping patience is 20 evaluations for emotion, intonation and
 speaker ID, which is the whole step budget, so those runs train to the end and keep the best dev
 checkpoint. Phoneme and place/manner keep patience 5; every phoneme run reached 20k steps anyway.
+`phoneme_ctc` uses patience 20 (2026-11-04): CTC runs can emit only blanks for thousands of steps before
+learning, and at patience 5 HuBERT conv-LoRA r256 stopped at step 6000 with its dev loss still falling.
 The first emotion sweep (fbank, r64-r256) used patience 5: 9 of its 12 runs stopped by step 2000 of
 5000, with their best dev F1 at step 250-750, so it was rerun. The patience-5 runs are in
 `runs/old_pilots/emotion_patience5/`. Finished runs are skipped, so relaunching after a session timeout
