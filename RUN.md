@@ -111,6 +111,19 @@ done
 ```
 `phoneme_ctc` runs SUPERB phoneme recognition: CTC on whole utterances, no phone boundaries, PER, 20k steps with patience 20. `speaker_cpc` uses CPC's split and reports accuracy on 1.28 s windows and on whole utterances. `emotion_random` uses a random 70/15/15 CREMA-D split and reports accuracy.
 
+### 5.2b More phoneme-level baselines (2026-11-04)
+```bash
+python -m tasks.sweep phoneme_ctc --arch fbank --mode head --lr 3e-4     # SUPERB's FBANK: log-mel + deltas, linear CTC, no encoder
+python -m tasks.sweep phone_cpc   --arch fbank --mode head --lr 3e-4     # the same input on CPC's phone protocol
+for fe in fbank patch; do                                                 # our Conformer on CPC's phone protocol
+  python -m tasks.sweep phone_cpc --frontend $fe --lr 3e-4 --ranks 8,256 --conditions base
+  python -m tasks.sweep phone_cpc --frontend $fe --lr 3e-4 --mode full --conditions base
+  python -m tasks.sweep phone_cpc --frontend $fe --lr 3e-4 --mode head
+done
+python -m tasks.sweep phone_cpc --arch cpc --lr 3e-4 --conditions base    # CPC; also --mode full, --mode head
+```
+`phone_cpc` is CPC's phone classification: 41 Kaldi phone classes per 10 ms frame, on CPC's LibriSpeech-100 split, scored by frame accuracy on 1.28 s test windows and whole test utterances. Its published linear probes on frozen features score 27.6% (random encoder), 39.7% (MFCC) and 64.6% (CPC); supervised end to end reaches 74.6%. It needs `python -m precompute.labels phone_cpc`, after `speaker_cpc`, whose split it reuses.
+
 ### 5.3 Baseline architectures on their own protocol (head / LoRA r8-r256 / full)
 ```bash
 python -m tasks.sweep phoneme_ctc --arch hubert     --lr 3e-4 --conditions base      # HuBERT Base, LoRA on attention

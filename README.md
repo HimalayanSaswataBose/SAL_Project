@@ -26,6 +26,10 @@ metric, leakage included):
 | `phoneme_ctc` | SUPERB phoneme recognition: whole utterances, no phone boundaries, weighted layer sum + linear CTC, PER | 28,538 / 2,703 / 2,620 utterances | HuBERT Base pre-trained on LibriSpeech-100 h only: 13.89 |
 | `speaker_cpc` | CPC's random utterance split of train-clean-100, 251 speakers; 1.28 s windows (`test`) and whole utterances (`test_utt`), accuracy | 20,547 utt. / 21,373 win. / 53,548 win. | CPC trained end to end: 98.5% |
 | `emotion_random` | CREMA-D clips at random 70/15/15 per emotion (SepTr), actors shared; accuracy | 5,206 / 1,117 / 1,117 | ViT trained from scratch (SepTr): 67.81% |
+| `phone_cpc` | CPC's phone classification: 41 Kaldi phones per 10 ms frame on CPC's split, linear head; frame accuracy on 1.28 s windows (`test`) and whole utterances (`test_utt`) | 20,547 utt. / 21,373 win. / 53,548 win. | CPC linear probe 64.6%; random encoder 27.6%; MFCC 39.7%; supervised 74.6% |
+
+`--arch fbank` is SUPERB's FBANK baseline: 80 log-mel bins + deltas + delta-deltas with per-utterance
+CMVN, no encoder, the head alone (`phoneme_ctc`: PER 82.01 in SUPERB).
 
 The baselines' architectures run on the same capacity axis (head / LoRA r8-r256 / full) with
 `--arch hubert|cpc|vit` (`encoder/arch.py`): HuBERT Base (torchaudio, waveform, 94.4M), CPC (5 conv

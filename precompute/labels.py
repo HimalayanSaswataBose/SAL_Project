@@ -395,6 +395,58 @@ def speaker_cpc():
     (TASKS / "speaker_cpc" / "meta.json").write_text(json.dumps(meta, indent=1))
 
 
+def phone_cpc():
+    """CPC's phone-classification protocol (van den Oord et al., 2018; the user, 2026-11-04): the Kaldi
+    phone alignments released with CPC (converted_aligned_phones.zip: 41 classes, one label per 10 ms;
+    their frame counts equal our feature frames for every train-clean-100 utterance) on CPC's train/test
+    split, with speaker_cpc's dev utterances (10% of CPC train per speaker), so both CPC protocols share
+    one split. Train rows are whole utterances (training takes random 1.28 s crops); dev and test rows are
+    non-overlapping 1.28 s windows (CPC_audio's evaluation unit); test_utt keeps whole test utterances.
+    Row arrays as speaker_cpc, plus frame_labels (int8, every row's [start, end) frames back to back)
+    and label_offsets. Metric: frame accuracy (CPC: linear probe 64.6%, supervised 74.6%)."""
+    index = load_index("librispeech/train-clean-100")
+    nf = index.n_frames.to_numpy()
+    row_of = {u: i for i, u in enumerate(index.utt_id)}
+    split_rows = {}
+    for split, src in (("train", "train"), ("dev", "dev"), ("test", "test_utt")):
+        with np.load(TASKS / "speaker_cpc" / f"{src}.npz") as z:
+            split_rows[split] = np.unique(z["utt"]).astype(np.int64)
+    split_rows["test_utt"] = split_rows["test"]
+    labels = {}
+    with zipfile.ZipFile(RAW / "cpc_split" / "converted_aligned_phones.zip") as z:
+        with z.open("converted_aligned_phones.txt") as f:
+            for line in io.TextIOWrapper(f):
+                uid, _, rest = line.partition(" ")
+                lab = np.array(rest.split(), np.int8)
+                row = row_of[uid]
+                assert len(lab) == nf[row], f"{uid}: {len(lab)} labels for {nf[row]} frames"
+                labels[row] = lab
+    n_classes = 1 + max(int(v.max()) for v in labels.values())
+    freq = np.bincount(np.concatenate([labels[r] for r in split_rows["train"]]), minlength=n_classes)
+    meta = {"classes": [f"ph{i:02d}" for i in range(n_classes)],
+            "unit": "10 ms frame; items are whole utterances (train, test_utt) or 1.28 s windows (dev, test)",
+            "source": "librispeech/train-clean-100", "window_frames": CPC_WINDOW,
+            "rule": "CPC train/test split; dev = speaker_cpc's dev (10% of CPC train per speaker)",
+            "labels": "CPC's Kaldi alignments (converted_aligned_phones.txt); class ids as released "
+                      f"(the most frequent, {int(freq.argmax())}, is silence)",
+            "leakage": "random utterance split: test speakers and sessions also occur in training",
+            "train_class_frames": freq.tolist(), "sources": {}, "counts": {}}
+    for split, rows in split_rows.items():
+        if split in ("dev", "test"):
+            utt, start = windows(rows, nf)
+            end = start + CPC_WINDOW
+        else:
+            utt, start, end = rows, np.zeros(len(rows), np.int64), nf[rows]
+        frames = [labels[u][s:e] for u, s, e in zip(utt, start, end)]
+        offsets = np.concatenate([[0], np.cumsum([len(x) for x in frames])]).astype(np.int64)
+        save("phone_cpc", split, utt=utt.astype(np.int32), start=start.astype(np.int32), end=end.astype(np.int32),
+             label=np.zeros(len(utt), np.int16), frame_labels=np.concatenate(frames), label_offsets=offsets)
+        meta["sources"][split] = "librispeech/train-clean-100"
+        meta["counts"][split] = {"items": int(len(utt)), "utterances": int(len(rows)), "frames": int(offsets[-1])}
+        print(f"  phone_cpc {split}: {meta['counts'][split]}")
+    (TASKS / "phone_cpc" / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
 def emotion_random():
     """CREMA-D split at random into 70 / 15 / 15 % of clips, stratified by emotion, as in SepTr
     (Ristea et al., 2022), whose split files are not published: actors are shared across splits.
@@ -447,7 +499,7 @@ def kws():
 
 
 BUILDERS = {f.__name__: f for f in (segment_tasks, intonation, speaker_id, emotion,
-                                    phoneme_ctc, speaker_cpc, emotion_random, kws)}
+                                    phoneme_ctc, speaker_cpc, emotion_random, kws, phone_cpc)}
 
 
 def main():

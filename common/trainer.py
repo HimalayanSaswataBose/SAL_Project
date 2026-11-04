@@ -111,7 +111,7 @@ def evaluate(model, loader, device, class_names, loss_fn, max_batches=0, geometr
         r = {"per": per, "score": 1 - per, "phones": ref_len, "loss": loss_sum / max(1, n)}
     else:
         r = {**report(np.concatenate(preds), np.concatenate(targets), class_names), "loss": loss_sum / max(1, n)}
-        r["score"] = r["macro_f1"]  # what model selection maximises
+        r["score"] = r[getattr(model, "select_on", "macro_f1")]  # what model selection maximises
     if geometry:
         r["erank"] = pooled.effective_rank() if not ctc else None
         r.update({f"erank_b{k}": s.effective_rank() for k, s in enumerate(blocks or [], 1)})
@@ -138,9 +138,9 @@ def fit(model, train_loader, dev_loader, test_loaders, loss_fn, class_names, cfg
                 if p.requires_grad and not n.startswith(("encoder.", "decoder.")))
     info = {**run_info, "train_config": asdict(cfg), "encoder_base_params": n_enc,
             "encoder_trainable_params": n_train_enc, "decoder_params": n_dec, "aux_head_params": n_aux,
-            "encoder_trainable_fraction": n_train_enc / n_enc}
+            "encoder_trainable_fraction": n_train_enc / max(1, n_enc)}
     (run_dir / "config.json").write_text(json.dumps(info, indent=1))
-    print(f"trainable: encoder {n_train_enc:,} ({100 * n_train_enc / n_enc:.2f}% of {n_enc:,}), decoder {n_dec:,}"
+    print(f"trainable: encoder {n_train_enc:,} ({100 * n_train_enc / max(1, n_enc):.2f}% of {n_enc:,}), decoder {n_dec:,}"
           + (f", auxiliary heads {n_aux:,}" if n_aux else ""), flush=True)
 
     log, epoch_log = open(run_dir / "log.jsonl", "a"), open(run_dir / "epochs.jsonl", "a")

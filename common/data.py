@@ -220,3 +220,28 @@ def collate_ctc(items):
     seqs = [y for _, y in items]
     return {"feats": feats, "lengths": lengths, "targets": torch.from_numpy(np.concatenate(seqs)),
             "target_lengths": torch.tensor([len(y) for y in seqs]), "labels": torch.zeros(len(items), dtype=torch.long)}
+
+
+class FrameDataset(SpanDataset):
+    """Rows (utt, start, end) with one label per 10 ms frame (task phone_cpc: frame_labels, label_offsets);
+    `crop` takes a random window of the row when training, as SpanDataset."""
+
+    def __init__(self, task, split, **kw):
+        super().__init__(task, split, **kw)
+        t = self.table
+        self.frame_labels, self.offsets = t["frame_labels"].astype(np.int64), t["label_offsets"]
+
+    def __getitem__(self, i):
+        s0, s, e = int(self.start[i]), int(self.start[i]), int(self.end[i])
+        if self.crop and e - s > self.crop:
+            s = s + int(self.rng().integers(0, e - s - self.crop + 1)) if self.train else s + (e - s - self.crop) // 2
+            e = s + self.crop
+        o = int(self.offsets[i]) + s - s0
+        return self.features(self.utt[i], s, e), self.frame_labels[o:o + e - s]
+
+
+def collate_frames(items):
+    feats, lengths = padded([x for x, _ in items])
+    labels = [y for _, y in items]
+    return {"feats": feats, "lengths": lengths, "labels": torch.from_numpy(np.concatenate(labels)),
+            "label_lengths": torch.tensor([len(y) for y in labels])}

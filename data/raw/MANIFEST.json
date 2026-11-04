@@ -117,5 +117,12 @@
   "algo": "sha256",
   "digest": "8b8f0d14682a7107db657aae4aae7d1b1cacefb6bda2c91de0b97ef7e140b8dd",
   "verified_against_published": false
+ },
+ "data/raw/cpc_split/converted_aligned_phones.zip": {
+  "url": "https://drive.google.com/uc?export=download&id=1bLuDkapGBERG_VYPS7fNZl5GXsQ9z3p2",
+  "bytes": 7042402,
+  "algo": "sha256",
+  "digest": "f8c35c1038bafd521448e9d1bf5c9d47402e0266ca17ffcda5ace9c61e31ec26",
+  "verified_against_published": false
  }
 }

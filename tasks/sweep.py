@@ -85,12 +85,13 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "emotion_random": ("tasks.emotion_random.train", [], "emotion_random"),            # baseline architectures
     "emotion_random:pitch": ("tasks.emotion_random.train", ["--use-pitch"], "emotion_random"),  # our Conformer
     "kws": ("tasks.kws.train", [], "kws"),
+    "phone_cpc": ("tasks.phone_cpc.train", [], "phone_cpc"),  # CPC's frame-level phone classification (2026-11-04)
 }
 ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cnn": "hubert_base_cnnlora",
             "hubert_mel": "hubert_base_mel", "conformer_hubertfe": "d1024_L4_hubertfe",
             "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
             "conformer_cpcfe": "d1024_L4_cpcfe", "conformer_cpcfe_conv": "d1024_L4_cpcfe_convlora",
-            "conformer_vitfe": "d1024_L4_vitfe"}  # as common/cli.py encoder_dir
+            "conformer_vitfe": "d1024_L4_vitfe", "fbank": "fbank_linear"}  # as common/cli.py encoder_dir
 
 
 def lr_tag(lr):

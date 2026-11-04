@@ -90,6 +90,30 @@ class CTCHead(nn.Module):
         return F.log_softmax(self.out(h).float(), dim=-1)
 
 
+class FrameHead(nn.Module):
+    """CPC's phone classifier: one linear layer per 10 ms frame (on a learned weighted sum of the layers
+    with n_layers, as CTCHead). Encoder frame j is read for label frame t when its centre is nearest:
+    j = round((t - offset) / rate), with (rate, offset) = encoder.label_map in 10 ms frames."""
+
+    def __init__(self, d, n_classes, n_layers=0):
+        super().__init__()
+        self.layer_weights = nn.Parameter(torch.zeros(n_layers)) if n_layers else None
+        self.out = nn.Linear(d, n_classes)
+
+    def frames(self, h, lengths, label_lengths, rate, offset, layers=None):
+        if self.layer_weights is not None:
+            w = torch.softmax(self.layer_weights.float(), 0)
+            h = sum(wi * l.float() for wi, l in zip(w, layers))
+        t = torch.arange(int(label_lengths.max()), device=h.device)
+        j = torch.floor((t - offset) / rate + 0.5).long().clamp(min=0)
+        j = torch.minimum(j[None, :], (lengths.to(h.device) - 1).clamp(min=0)[:, None])  # (B, T)
+        g = torch.gather(h.float(), 1, j[..., None].expand(-1, -1, h.shape[-1]))
+        return g[t[None, :] < label_lengths.to(h.device)[:, None]]  # (frames, d), valid frames only
+
+    def forward(self, x):
+        return self.out(x)
+
+
 def ctc_greedy(logp, lengths, blank):
     """Best path: arg-max per frame, repeats merged, blanks dropped -> list of label lists."""
     best = logp.argmax(-1).cpu().numpy()
@@ -120,13 +144,18 @@ class TaskModel(nn.Module):
         over frames, the default), mean (CPC_audio's speaker classifier) or cls (the first token, ViT)),
         or ctc (a label sequence per item through CTCHead; layer_sum = SUPERB's weighted layer sum)."""
         super().__init__()
-        assert kind in ("segment", "utterance", "ctc") and pool in ("meanstd", "mean", "cls")
+        assert kind in ("segment", "utterance", "ctc", "frame") and pool in ("meanstd", "mean", "cls")
         self.encoder, self.kind, self.anticollapse, self.ssl, self.pool = encoder, kind, anticollapse, ssl, pool
         d = encoder.cfg.d_model
         self.ctc = kind == "ctc"
+        self.layer_sum = layer_sum
+        self.select_on = "accuracy" if kind == "frame" else "macro_f1"  # CPC reports frame accuracy
         if self.ctc:
-            self.blank, self.layer_sum = n_classes, layer_sum
+            self.blank = n_classes
             self.decoder = CTCHead(d, n_classes, encoder.cfg.n_layers if layer_sum else 0)
+        elif kind == "frame":  # one label per 10 ms frame (phone_cpc); encoder.label_map: (rate, offset)
+            self.decoder = FrameHead(d, n_classes, encoder.cfg.n_layers if layer_sum else 0)
+            self.label_map = getattr(encoder, "label_map", (4, 3))  # the Conformer: frame j reads 4j..4j+6
         else:
             in_dim = 2 * d if (kind == "utterance" and pool == "meanstd") else d
             self.decoder = MLPDecoder(in_dim, n_classes, hidden, dropout, cosine)
@@ -135,7 +164,7 @@ class TaskModel(nn.Module):
     def forward(self, batch, layers=False):
         aux, stats, blocks = None, {}, None
         regularise = self.anticollapse is not None and self.training
-        if regularise or layers or (self.ctc and self.layer_sum):
+        if regularise or layers or (self.kind in ("ctc", "frame") and self.layer_sum):
             h, lengths, blocks = self.encoder(batch["feats"], batch["lengths"], return_layers=True)
         else:
             h, lengths = self.encoder(batch["feats"], batch["lengths"])
@@ -148,6 +177,10 @@ class TaskModel(nn.Module):
         if self.ctc:
             self.out_lengths, self.pooled, self.layers = lengths, None, ((blocks, lengths) if layers else None)
             return self.decoder(h, blocks)
+        if self.kind == "frame":
+            x = self.decoder.frames(h, lengths, batch["label_lengths"], *self.label_map, layers=blocks)
+            self.pooled, self.layers = x[::16].detach(), ((blocks, lengths) if layers else None)
+            return self.decoder(x)
         if self.kind == "segment":
             b = batch["seg_batch"]
             s, e = encoder_span(batch["seg_start"], batch["seg_end"], lengths[b])

@@ -45,15 +45,19 @@ H2H = {"conformer_hubertfe": ("hubert", "wave", 20), "conformer_hubertfe_conv": 
        "conformer_mel20": ("hubert_mel", "fbank", 20), "conformer_cpcfe": ("cpc", "wave", 10),
        "conformer_cpcfe_conv": ("cpc", "wave", 10), "conformer_vitfe": ("vit", "fbank", 100)}
 PROJ_STREAM = 8
-ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H)
+# No encoder at all (the user, 2026-11-04): SUPERB's FBANK upstream, the input features themselves, so the
+# head is the only thing trained (head mode only; SUPERB PR: PER 82.01). See FbankFeatures.
+PLAIN = ("fbank",)
+ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H, *PLAIN)
 INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank",
-         **{k: v[1] for k, v in H2H.items()}}
+         "fbank": "fbank", **{k: v[1] for k, v in H2H.items()}}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
     # no attention in CPC: every weight matrix of the encoder (convolutions and the GRU's projections)
     "cpc": ["convs.0.conv", "convs.1.conv", "convs.2.conv", "convs.3.conv", "convs.4.conv", "gru.ih", "gru.hh"],
 }
+LORA_TARGETS["fbank"] = []  # nothing to adapt
 LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
 LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
 _ATTN = ["attn.q", "attn.k", "attn.v", "attn.o"]  # the Conformer blocks' attention, as encoder.configs TARGETS
@@ -79,6 +83,8 @@ def seed_of(seed, arch):
 # ------------------------------------------------------------------------------------------ HuBERT
 
 class HubertEncoder(nn.Module):
+    label_map = (2, 0)  # frame j: samples 320j .. 320j + 399, centred on 10 ms label frame 2j
+
     def __init__(self, dropout=0.1, small=False):
         super().__init__()
         from torchaudio.models import hubert_base, wav2vec2_model
@@ -125,6 +131,8 @@ class HubertEncoder(nn.Module):
 
 
 class HubertMelEncoder(HubertEncoder):
+    label_map = (2, 0.5)  # frame j: log-mel frames 2j and 2j + 1
+
     """HuBERT's Transformer (and feature projection) fed log-mel: each pair of 10 ms frames (2 x 80) goes
     through a frozen random linear map to 512 values, the width of HuBERT's convolutional features, at
     its 20 ms frame rate. The waveform convolutions are dropped."""
@@ -203,6 +211,9 @@ class GRU(nn.Module):
 
 class CPCEncoder(nn.Module):
     KERNELS, STRIDES, PADDING = (10, 8, 4, 4, 4), (5, 4, 2, 2, 2), (3, 2, 1, 1, 1)
+    # frame j covers samples 160j - 153 .. 160j + 311 (padding included): centre 160j + 79, the centre of
+    # 10 ms label frame j - 0.76 (label frame t is centred on sample 160t + 200); common/model.py FrameHead
+    label_map = (1, -0.756)
 
     def __init__(self, hidden=512, d_ar=256, small=False):
         super().__init__()
@@ -439,9 +450,45 @@ def build_h2h(arch, seed=0, frames=None, small=False):
     return model
 
 
+class FbankFeatures(nn.Module):
+    """SUPERB's FBANK upstream (s3prl baseline/fbank.yaml): 80 log-mel bins with first and second deltas
+    (HTK regression over +-2 frames) and per-utterance mean / variance normalisation -> 240 values per
+    10 ms frame. No parameters; the log-mel arrive already normalised with the training set's statistics
+    (common/data.py), which the per-utterance CMVN supersedes."""
+    label_map = (1, 0)
+
+    def __init__(self, deltas=2):
+        super().__init__()
+        self.deltas = deltas
+        self.cfg = ArchConfig("fbank", 80 * (1 + deltas), 1, "fbank", 10)
+
+    @staticmethod
+    def delta(x):  # (B, T, C): HTK/Kaldi regression deltas, window 5, edges repeated
+        p = F.pad(x.transpose(1, 2), (2, 2), mode="replicate").transpose(1, 2)
+        return (2 * (p[:, 4:] - p[:, :-4]) + (p[:, 3:-1] - p[:, 1:-3])) / 10.0
+
+    def init_weights(self, g):
+        pass
+
+    def forward(self, feats, lengths, return_layers=False):
+        x = feats[..., :80].float()
+        feats_out = [x]
+        for _ in range(self.deltas):
+            feats_out.append(self.delta(feats_out[-1]))
+        x = torch.cat(feats_out, -1)
+        valid = (torch.arange(x.shape[1], device=x.device)[None, :] < lengths.to(x.device)[:, None]).unsqueeze(-1)
+        n = lengths.to(x.device).clamp(min=1)[:, None, None].float()
+        mean = (x * valid).sum(1, keepdim=True) / n
+        std = (((x - mean) ** 2 * valid).sum(1, keepdim=True) / n).clamp(min=1e-10).sqrt()
+        x = (x - mean) / std * valid
+        return (x, lengths, [x]) if return_layers else (x, lengths)
+
+
 def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
     """W0 of a baseline architecture, a pure function of (arch, seed, torch version). small: the tiny
     variant used by --smoke pipeline checks."""
+    if arch == "fbank":
+        return FbankFeatures()
     if arch in H2H:
         model = build_h2h(arch, seed, frames=frames, small=small)
         for p in model.parameters():
