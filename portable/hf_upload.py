@@ -21,6 +21,7 @@ import argparse
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]           # /share6/saswata.bose/SAL_Project
@@ -46,7 +47,8 @@ def main():
     from huggingface_hub import HfApi
     from huggingface_hub.utils import filter_repo_objects
     only = [x for x in args.only.split(",") if x]
-    parts = ["code", *PARTS] if not only else only
+    # small parts first, so code, session and results land before the 30 GiB of data
+    parts = only or ["code", "portable", "data/tasks", "data/reports", "runs", "runs_share6", "data/raw", "data/features"]
     api = HfApi()
     if not args.dry_run:
         print(f"logged in as {api.whoami()['name']}", flush=True)
@@ -68,9 +70,17 @@ def main():
         print(f"{part}: {len(files)} files, {size / 2**30:.2f} GiB from {folder}", flush=True)
         if args.dry_run:
             continue
-        api.upload_folder(folder_path=str(folder), path_in_repo=part, repo_id=args.repo_id, repo_type="dataset",
-                          ignore_patterns=ignore, commit_message=f"{part} from {folder}")
-        print(f"{part}: uploaded", flush=True)
+        for attempt in range(1, 4):  # files already on the Hub are skipped on a retry
+            try:
+                api.upload_folder(folder_path=str(folder), path_in_repo=part, repo_id=args.repo_id,
+                                  repo_type="dataset", ignore_patterns=ignore, commit_message=f"{part} from {folder}")
+                print(f"{part}: uploaded ({time.strftime('%H:%M:%S')})", flush=True)
+                break
+            except Exception as e:  # network or Hub hiccup
+                print(f"{part}: attempt {attempt} failed: {type(e).__name__}: {e}", flush=True)
+                if attempt == 3:
+                    raise
+                time.sleep(60 * attempt)
 
 
 if __name__ == "__main__":

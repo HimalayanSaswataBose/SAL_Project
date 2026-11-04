@@ -38,6 +38,24 @@ mkdir -p "$OUT.tmp/home_runs_meta"
 [ -f "$HOME_REPO/runs/chain.log" ] && cp -a "$HOME_REPO/runs/chain.log" "$OUT.tmp/home_runs_meta/"
 [ -d "$HOME_REPO/runs/chains" ] && cp -a "$HOME_REPO/runs/chains" "$OUT.tmp/home_runs_meta/"
 
+# Redact access tokens from every copied text file (2026-11-04: an HF write token was pasted into the chat).
+# The patterns cannot match base64 data (which has no '_'), so images and PDFs in transcripts stay intact.
+python3 - "$OUT.tmp" <<'PY'
+import re, sys
+from pathlib import Path
+PAT = re.compile(rb"(hf_|ghp_|gho_|github_pat_|sk-ant-)[A-Za-z0-9_\-]{20,}")
+n = 0
+for f in Path(sys.argv[1]).rglob("*"):
+    if not f.is_file() or f.is_symlink():
+        continue
+    data = f.read_bytes()
+    new, k = PAT.subn(lambda m: m.group(1) + b"REDACTED", data)
+    if k:
+        f.write_bytes(new)
+        n += k
+print(f"redacted {n} token(s)")
+PY
+
 {
     echo "built:            $(date '+%F %T %Z') on $(hostname -s)"
     echo "source project:   $SRC_PROJECT  (Claude slug $SLUG)"
