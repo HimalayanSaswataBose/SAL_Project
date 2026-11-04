@@ -24,7 +24,8 @@ ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cn
             "hubert_mel": "hubert_base_mel", "conformer_hubertfe": "d1024_L4_hubertfe",
             "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
             "conformer_cpcfe": "d1024_L4_cpcfe", "conformer_cpcfe_conv": "d1024_L4_cpcfe_convlora",
-            "conformer_vitfe": "d1024_L4_vitfe", "fbank": "fbank_linear"}
+            "conformer_vitfe": "d1024_L4_vitfe", "fbank": "fbank_linear",
+            "tera": "tera_large"}
 
 
 def encoder_dir(encoder, frontend, arch="conformer"):

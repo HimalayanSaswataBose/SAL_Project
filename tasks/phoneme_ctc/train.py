@@ -22,6 +22,9 @@ EVAL_FRAMES = 24000
 # 10 ms frames of audio per batch for the waveform encoder: HuBERT's convolutions run on raw samples
 WAVE_FRAMES = {"lora": 6000, "head": 6000, "full": 4000}
 WAVE_EVAL_FRAMES = 8000
+# TERA-large attends over 10 ms frames: peak memory ~1.0 GB + 0.38 GB per 1000 frames (LoRA r256, measured
+# 2026-11-04), so 24k frames would need ~10 GB of a 12 GB GPU; 16k (~7.2 GB LoRA, ~7.9 GB full rank)
+ARCH_FRAMES = {"tera": 16000}
 
 
 def main():
@@ -34,7 +37,8 @@ def main():
     classes = train.meta["classes"]
     model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "ctc", train.feat_dim,
                                       model_kw={"layer_sum": True})
-    frames = (args.max_frames or WAVE_FRAMES[args.mode]) if wave else train_frames(args)
+    frames = (args.max_frames or WAVE_FRAMES[args.mode]) if wave else (args.max_frames or ARCH_FRAMES.get(args.arch)
+                                                                         or train_frames(args))
     eval_frames = WAVE_EVAL_FRAMES if wave else EVAL_FRAMES
     if args.smoke:  # the login node allows 2 GiB: a few seconds of audio per batch
         frames = eval_frames = 4000

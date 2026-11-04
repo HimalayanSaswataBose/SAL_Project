@@ -28,7 +28,7 @@ TASK = "phone_cpc"
 CROP = 128           # 1.28 s = 20480 samples
 WINDOWS = 64         # training crops per batch
 EVAL_FRAMES = {"fbank": 24000, "wave": 8000}
-ARCHS = ("conformer", "fbank", "cpc", "hubert", "hubert_cnn", "hubert_mel")  # encoders with a label_map
+ARCHS = ("conformer", "fbank", "cpc", "hubert", "hubert_cnn", "hubert_mel", "tera")  # encoders with a label_map
 
 
 def main():

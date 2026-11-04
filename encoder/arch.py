@@ -11,6 +11,11 @@ Conformer: a random W0 frozen (head only), LoRA on top of it, or every weight tr
     vit     ViT on log-mel patches in the style of AST (Gong et al., 2021): 16 x 16 patches with stride
             10 (overlap 6), a CLS token, 12 pre-LN Transformer layers of 768 (12 heads, MLP 3072); ~86M.
             Emotion baseline: ViT trained from scratch on CREMA-D, 67.81% (SepTr, Ristea et al., 2022).
+    tera    TERA-large / Mockingjay (Liu et al., 2020, 2021; the user, 2026-11-04): 80 log-mel per 10 ms
+            frame (no downsampling, as TERA), a linear input projection with sinusoidal positions, then 12
+            post-LN BERT layers of 768 (12 heads, FFN 3072, GELU); BERT init N(0, 0.02); 85.1M. Phoneme
+            baselines: LibriSpeech 41-class phone classification (TERA-base pre-trained on the same 100 h,
+            ~70.8% linear; Mockingjay 67.51%) and SUPERB PR (Mockingjay, LibriSpeech 360 h: PER 70.19).
 
 Every encoder takes (inputs, lengths) and returns (frames (B, T', d), lengths') or, with
 return_layers, also the list of layer outputs, like encoder.conformer.Conformer. W0 is a pure
@@ -25,7 +30,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7}  # SeedSequence keys (encoder/build.py uses 3 and 4)
+ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7, "tera": 9}  # SeedSequence keys (encoder/build.py: 3, 4; PROJ_STREAM: 8)
 # HuBERT variants for the diagnosis of its CTC results (the user, 2026-11-03), on HuBERT's own W0 stream:
 #   hubert_cnn  the same encoder, with LoRA on its 7 waveform convolutions as well as on attention
 #   hubert_mel  HuBERT's Transformer fed log-mel instead of the waveform: pairs of 10 ms log-mel frames
@@ -50,7 +55,7 @@ PROJ_STREAM = 8
 PLAIN = ("fbank",)
 ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H, *PLAIN)
 INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank",
-         "fbank": "fbank", **{k: v[1] for k, v in H2H.items()}}
+         "fbank": "fbank", "tera": "fbank", **{k: v[1] for k, v in H2H.items()}}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
@@ -58,6 +63,7 @@ LORA_TARGETS = {
     "cpc": ["convs.0.conv", "convs.1.conv", "convs.2.conv", "convs.3.conv", "convs.4.conv", "gru.ih", "gru.hh"],
 }
 LORA_TARGETS["fbank"] = []  # nothing to adapt
+LORA_TARGETS["tera"] = LORA_TARGETS["vit"]  # attention q/k/v/o of every layer
 LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
 LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
 _ATTN = ["attn.q", "attn.k", "attn.v", "attn.o"]  # the Conformer blocks' attention, as encoder.configs TARGETS
@@ -258,10 +264,11 @@ class Attention(nn.Module):
         self.heads, self.dropout = heads, dropout
         self.q, self.k, self.v, self.o = (nn.Linear(d, d) for _ in range(4))
 
-    def forward(self, x):
+    def forward(self, x, key_mask=None):
         b, t, d = x.shape
         split = lambda y: y.view(b, t, self.heads, d // self.heads).transpose(1, 2)
         y = F.scaled_dot_product_attention(split(self.q(x)), split(self.k(x)), split(self.v(x)),
+                                           attn_mask=None if key_mask is None else key_mask[:, None, None, :],
                                            dropout_p=self.dropout if self.training else 0.0)
         return self.o(y.transpose(1, 2).reshape(b, t, d))
 
@@ -327,6 +334,60 @@ class ViTEncoder(nn.Module):
         x = self.norm(x)
         n = torch.full((len(x),), x.shape[1], device=x.device, dtype=torch.long)
         return (x, n, layers) if return_layers else (x, n)
+
+
+class PostLNBlock(nn.Module):
+    """A BERT layer: attention and feed-forward sublayers, each with dropout, a residual and LayerNorm after."""
+
+    def __init__(self, d, heads, ffn, dropout):
+        super().__init__()
+        self.attn, self.norm1 = Attention(d, heads, dropout), nn.LayerNorm(d, eps=1e-12)
+        self.ffn = nn.Sequential(nn.Linear(d, ffn), nn.GELU(), nn.Linear(ffn, d))
+        self.norm2, self.drop = nn.LayerNorm(d, eps=1e-12), nn.Dropout(dropout)
+
+    def forward(self, x, key_mask):
+        x = self.norm1(x + self.drop(self.attn(x, key_mask)))
+        return self.norm2(x + self.drop(self.ffn(x)))
+
+
+class TeraEncoder(nn.Module):
+    """TERA-large / Mockingjay (see the module docstring): frame-level, so frames and lengths pass through."""
+    label_map = (1, 0)
+
+    def __init__(self, d=768, layers=12, heads=12, ffn=3072, dropout=0.1, n_mels=80, small=False):
+        super().__init__()
+        if small:  # --smoke
+            d, layers, heads, ffn = 64, 2, 4, 128
+        self.input, self.norm, self.drop = nn.Linear(n_mels, d), nn.LayerNorm(d, eps=1e-12), nn.Dropout(dropout)
+        self.blocks = nn.ModuleList(PostLNBlock(d, heads, ffn, dropout) for _ in range(layers))
+        self.cfg = ArchConfig("tera_smoke" if small else "tera_large", d, layers, "fbank", 10)
+
+    def init_weights(self, g):
+        for m in self.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.normal_(m.weight, std=0.02, generator=g)
+                nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.LayerNorm):
+                nn.init.ones_(m.weight)
+                nn.init.zeros_(m.bias)
+
+    @staticmethod
+    def positions(t, d, device):
+        pos = torch.arange(t, device=device, dtype=torch.float32)[:, None]
+        div = torch.exp(torch.arange(0, d, 2, device=device, dtype=torch.float32) * (-np.log(10000.0) / d))
+        pe = torch.zeros(t, d, device=device)
+        pe[:, 0::2], pe[:, 1::2] = torch.sin(pos * div), torch.cos(pos * div)
+        return pe
+
+    def forward(self, feats, lengths, return_layers=False):
+        x = self.input(feats[..., :80])
+        x = self.drop(self.norm(x + self.positions(x.shape[1], x.shape[2], x.device).to(x.dtype)))
+        key_mask = torch.arange(x.shape[1], device=x.device)[None, :] < lengths.to(x.device)[:, None]
+        layers = []
+        for block in self.blocks:
+            x = block(x, key_mask)
+            layers.append(x)
+        return (x, lengths, layers) if return_layers else (x, lengths)
 
 
 class ConformerOn(nn.Module):
@@ -498,7 +559,7 @@ def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
     with torch.random.fork_rng(devices=[]):  # torchaudio's constructors draw from the global RNG
         torch.manual_seed(seed_of(seed, arch))
         model = ({"hubert": HubertEncoder, "hubert_cnn": HubertEncoder, "hubert_mel": HubertMelEncoder,
-                  "cpc": CPCEncoder}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
+                  "cpc": CPCEncoder, "tera": TeraEncoder}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
     model.init_weights(g)
     for p in model.parameters():
         p.requires_grad_(not freeze)

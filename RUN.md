@@ -124,6 +124,14 @@ python -m tasks.sweep phone_cpc --arch cpc --lr 3e-4 --conditions base    # CPC;
 ```
 `phone_cpc` is CPC's phone classification: 41 Kaldi phone classes per 10 ms frame, on CPC's LibriSpeech-100 split, scored by frame accuracy on 1.28 s test windows and whole test utterances. Its published linear probes on frozen features score 27.6% (random encoder), 39.7% (MFCC) and 64.6% (CPC); supervised end to end reaches 74.6%. It needs `python -m precompute.labels phone_cpc`, after `speaker_cpc`, whose split it reuses.
 
+### 5.2c More phoneme architectures from scratch (2026-11-04): MelHuBERT and TERA-large / Mockingjay
+```bash
+python -m tasks.sweep phoneme_ctc --arch hubert_mel --lr 3e-4 --conditions base   # MelHuBERT-style (90.3M); also --mode full / head
+python -m tasks.sweep phoneme_ctc --arch tera --lr 3e-4 --conditions base         # TERA-large / Mockingjay (85.1M); also full / head
+python -m tasks.sweep phone_cpc   --arch tera --lr 3e-4 --conditions base         # the same on CPC's phone protocol
+```
+For reference, the published numbers are frozen pre-trained features with a linear head. MelHuBERT-20ms pre-trained on the same 100 h scores PER 19.2 on SUPERB PR, at about 49 GPU-hours. On the 41-class phone protocol, TERA-base pre-trained on 100 h scores about 70.8% and Mockingjay 67.51%. TERA batches are capped at 16k frames, since it attends over 10 ms frames.
+
 ### 5.3 Baseline architectures on their own protocol (head / LoRA r8-r256 / full)
 ```bash
 python -m tasks.sweep phoneme_ctc --arch hubert     --lr 3e-4 --conditions base      # HuBERT Base, LoRA on attention
