@@ -33,7 +33,15 @@ class MaskedReconstruction(nn.Module):
         used = torch.arange(starts.shape[1], device=dev)[None, :] < n_spans[:, None]
         frame = torch.arange(t_enc, device=dev)[None, None, :]
         hit = (frame >= starts[..., None]) & (frame < starts[..., None] + self.span) & used[..., None]
-        return hit.any(1) & (frame[0] < enc_lengths[:, None])
+        mask = hit.any(1) & (frame[0] < enc_lengths[:, None])
+        # keep at least one valid frame visible (2026-11-12): a clip masked end to end has nothing to reconstruct
+        # from, and with zero-bias W0 its all-zero frames pass every LayerNorm with zero variance, so under LoRA
+        # their gradients grow ~316x per LayerNorm until they overflow (KWS clips: 2-3 real frames, 3-frame spans)
+        whole = mask.sum(1) >= enc_lengths
+        if whole.any():
+            rows = torch.nonzero(whole).flatten()
+            mask[rows, (enc_lengths[rows] - 1).clamp(min=0)] = False
+        return mask
 
     def forward_frames(self, encoder, feats, lengths):
         """Encoders on other input systems (encoder.arch.ConformerOn: waveform, 20 or 100 ms frames): the

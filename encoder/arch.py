@@ -29,6 +29,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import torch.utils.checkpoint
 
 ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7, "tera": 9}  # SeedSequence keys (encoder/build.py: 3, 4; PROJ_STREAM: 8)
 # HuBERT variants for the diagnosis of its CTC results (the user, 2026-11-03), on HuBERT's own W0 stream:
@@ -399,6 +400,9 @@ class ConformerOn(nn.Module):
         super().__init__()
         base, inp, ms = H2H[arch]
         self.arch, self.front, self.frames, self.rate = arch, front, frames, ms // 10
+        # 2026-11-12: our blocks at CPC's 10 ms rate (64 x 1.28 s crops, vm = two encoder passes) did not fit a
+        # 12 GB GPU even alone; recomputing each block's activations in the backward pass keeps the batch as is
+        self.checkpoint = arch.startswith("conformer_cpcfe")
         self.proj = nn.Sequential(nn.LayerNorm(d_front), nn.Linear(d_front, blocks[0].attn.q.in_features))
         self.in_drop, self.rope, self.blocks = nn.Dropout(dropout), rope, blocks
         self.cfg = ArchConfig(arch, blocks[0].attn.q.in_features, len(blocks), inp, ms)
@@ -421,7 +425,7 @@ class ConformerOn(nn.Module):
         m = self.fixed(x)  # conformer_vitfe
         h = self.front(m.transpose(1, 2).unsqueeze(1))       # (B, 768, 7, T')
         h = h.permute(0, 3, 2, 1).flatten(2)                  # (B, T', 7 * 768)
-        return h, torch.full((len(h),), h.shape[1], device=h.device, dtype=torch.long)
+        return h, self.vit_valid(lengths).clamp(max=h.shape[1])
 
     def fixed(self, x):
         """ViT's fixed-length input: centre-crop or zero-pad the log-mel to `frames`."""
@@ -441,7 +445,15 @@ class ConformerOn(nn.Module):
             return self.front.out_lengths(lengths)
         if self.arch == "conformer_mel20":
             return torch.div(lengths, 2, rounding_mode="floor")
-        return torch.full_like(lengths, (self.frames - 16) // 10 + 1)
+        return self.vit_valid(lengths)
+
+    def vit_valid(self, lengths):
+        """conformer_vitfe: encoder frames whose 16-frame patches reach real audio (frame j starts at input
+        frame 10j); the rest cover only the zero padding of a short clip and are padding (2026-11-12: with
+        zero-bias W0 they reach every LayerNorm as exact zero vectors, whose gradients overflowed under LoRA)."""
+        t = (self.frames - 16) // 10 + 1
+        real = lengths.clamp(max=self.frames)
+        return torch.div(real + 9, 10, rounding_mode="floor").clamp(1, t)
 
     @torch.no_grad()
     def recon_target(self, x, lengths, t_enc):
@@ -473,14 +485,20 @@ class ConformerOn(nn.Module):
         h, n = self.front_frames(x, lengths)
         h = self.proj(h)
         if frame_mask is not None:  # masked frames: zeros (masked reconstruction) or a learned embedding
-            m = frame_mask[:, : h.shape[1], None]
+            m = frame_mask[:, : h.shape[1]]
+            if m.shape[1] < h.shape[1]:  # the mask covers the longest valid length (vitfe: may be < T')
+                m = F.pad(m, (0, h.shape[1] - m.shape[1]), value=False)
+            m = m[..., None]
             h = h.masked_fill(m, 0.0) if mask_emb is None else torch.where(m, mask_emb.to(h.dtype), h)
         h = self.in_drop(h)
         keep = torch.arange(h.shape[1], device=h.device)[None, :] < n[:, None]
         cos, sin = self.rope(h.shape[1], h.device)
         layers = []
         for block in self.blocks:
-            h = block(h, cos, sin, keep)
+            if self.checkpoint and self.training and torch.is_grad_enabled():  # same numbers (RNG replayed)
+                h = torch.utils.checkpoint.checkpoint(block, h, cos, sin, keep, use_reentrant=False)
+            else:
+                h = block(h, cos, sin, keep)
             layers.append(h)
         return (h, n, layers) if return_layers else (h, n)
 
