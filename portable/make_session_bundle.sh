@@ -44,12 +44,19 @@ python3 - "$OUT.tmp" <<'PY'
 import re, sys
 from pathlib import Path
 PAT = re.compile(rb"(hf_|ghp_|gho_|github_pat_|sk-ant-)[A-Za-z0-9_\-]{20,}")
+# 2026-11-12: also a passphrase typed into the chat ("passphrase: ...") and the content of any tool call that
+# tried to write one to a file under ~/.cache/sshp/ (matched by context, so no secret appears in this script)
+PASS = re.compile(rb"(?i)(pass ?phrase\s*[:=]\s*)[^\s\"\\]+")
+SSHP = re.compile(rb'("file_path"\s*:\s*"[^"]*/\.cache/sshp/[^"]*"\s*,\s*"content"\s*:\s*")((?:[^"\\]|\\.)*)(")')
 n = 0
 for f in Path(sys.argv[1]).rglob("*"):
     if not f.is_file() or f.is_symlink():
         continue
     data = f.read_bytes()
+    data, k1 = PASS.subn(lambda m: m.group(1) + b"REDACTED", data)
+    data, k2 = SSHP.subn(lambda m: m.group(1) + b"REDACTED" + m.group(3), data)
     new, k = PAT.subn(lambda m: m.group(1) + b"REDACTED", data)
+    k += k1 + k2
     if k:
         f.write_bytes(new)
         n += k
