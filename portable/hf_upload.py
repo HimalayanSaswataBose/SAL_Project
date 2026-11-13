@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]           # /share6/saswata.bose/SAL_Project
 HOME_REPO = Path.home() / "SAL_Project"
 NO_CKPT = ["*.pt", "*.pth", "*.ckpt", "*.tar", "*.tar.*", ".batch_rc/*", "**/.batch_rc/*", "*.lock", "**/__pycache__/*"]
-PARTS = {  # path in repo -> (local folder, ignore patterns)
+PARTS = {  # part -> (local folder, ignore patterns[, path in repo when it is not the part's name])
     "data/raw": (ROOT / "data/raw", []),
     "data/features": (HOME_REPO / "data/features", []),
     "data/tasks": (HOME_REPO / "data/tasks", []),
@@ -35,6 +35,10 @@ PARTS = {  # path in repo -> (local folder, ignore patterns)
     "runs": (HOME_REPO / "runs", NO_CKPT),
     "runs_share6": (ROOT / "runs", NO_CKPT),
     "portable": (ROOT / "portable", ["**/__pycache__/*"]),
+    # 2026-11-13: data not needed by queued runs left home for /share6 (analysis/results/home_cleanup.py); on the
+    # Hub it goes back under data/features and data/tasks, so a download restores the full data/ tree
+    "data/features_offline": (ROOT / "data/features_offline", [], "data/features"),
+    "data/tasks_share6": (ROOT / "data/tasks", [], "data/tasks"),  # real files only: upload_folder skips symlinks
 }
 
 
@@ -48,7 +52,8 @@ def main():
     from huggingface_hub.utils import filter_repo_objects
     only = [x for x in args.only.split(",") if x]
     # small parts first, so code, session and results land before the 30 GiB of data
-    parts = only or ["code", "portable", "data/tasks", "data/reports", "runs", "runs_share6", "data/raw", "data/features"]
+    parts = only or ["code", "portable", "data/tasks", "data/tasks_share6", "data/reports", "runs", "runs_share6",
+                     "data/raw", "data/features_offline", "data/features"]
     api = HfApi()
     if not args.dry_run:
         print(f"logged in as {api.whoami()['name']}", flush=True)
@@ -63,7 +68,8 @@ def main():
                     api.upload_file(path_or_fileobj=str(bundle), path_in_repo="code/SAL_Project.bundle",
                                     repo_id=args.repo_id, repo_type="dataset", commit_message="code: git bundle")
             continue
-        folder, ignore = PARTS[part]
+        folder, ignore, *repo_path = PARTS[part]
+        repo_path = repo_path[0] if repo_path else part
         files = [f for f in filter_repo_objects((q.relative_to(folder).as_posix() for q in folder.rglob("*")
                                                  if q.is_file()), ignore_patterns=ignore)]
         size = sum((folder / f).stat().st_size for f in files)
@@ -72,7 +78,7 @@ def main():
             continue
         for attempt in range(1, 4):  # files already on the Hub are skipped on a retry
             try:
-                api.upload_folder(folder_path=str(folder), path_in_repo=part, repo_id=args.repo_id,
+                api.upload_folder(folder_path=str(folder), path_in_repo=repo_path, repo_id=args.repo_id,
                                   repo_type="dataset", ignore_patterns=ignore, commit_message=f"{part} from {folder}")
                 print(f"{part}: uploaded ({time.strftime('%H:%M:%S')})", flush=True)
                 break
