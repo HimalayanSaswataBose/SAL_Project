@@ -16,6 +16,10 @@ Conformer: a random W0 frozen (head only), LoRA on top of it, or every weight tr
             post-LN BERT layers of 768 (12 heads, FFN 3072, GELU); BERT init N(0, 0.02); 85.1M. Phoneme
             baselines: LibriSpeech 41-class phone classification (TERA-base pre-trained on the same 100 h,
             ~70.8% linear; Mockingjay 67.51%) and SUPERB PR (Mockingjay, LibriSpeech 360 h: PER 70.19).
+    tera_s2 the same encoder on 20 ms frames (the user, 2026-11-13: compare against the best-trained TERA):
+            pairs of 10 ms log-mel frames concatenated (160 -> 768). Of the 2026-11-12 phoneme CTC
+            diagnostics (lr 1e-4 + warmup 2000, pre-LN, both, 20 ms) it learned fastest (dev PER .256 at 6k
+            steps; the 10 ms original stays at 1.0 to 15k).
 
 Every encoder takes (inputs, lengths) and returns (frames (B, T', d), lengths') or, with
 return_layers, also the list of layer outputs, like encoder.conformer.Conformer. W0 is a pure
@@ -23,6 +27,7 @@ function of the seed: each architecture is built under its own SeedSequence stre
 in its original scheme (BERT-style N(0, 0.02) for the Transformer linears, PyTorch defaults for CPC,
 truncated N(0, 0.02) for ViT). LoRA targets per architecture are in LORA_TARGETS.
 """
+import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -37,7 +42,7 @@ ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7, "tera": 9}  # SeedSequence keys 
 #   hubert_mel  HuBERT's Transformer fed log-mel instead of the waveform: pairs of 10 ms log-mel frames
 #               (160 values) through one frozen random linear map to the 512-d frames its convolutions
 #               would give, at HuBERT's 20 ms rate; LoRA on attention, as for the Conformer
-ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert"}
+ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert", "tera_s2": "tera"}
 # Head-to-heads (the user, 2026-11-03 21:40): our Conformer's 4 blocks (d 1024, 16 heads; W0 blocks of
 # encoder.build for the seed) on a baseline's own input system, whose random front end is taken from that
 # baseline's W0; a new linear map (stream 8) takes the front end's frames to 1024. "_conv" variants put
@@ -56,7 +61,7 @@ PROJ_STREAM = 8
 PLAIN = ("fbank",)
 ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H, *PLAIN)
 INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank",
-         "fbank": "fbank", "tera": "fbank", **{k: v[1] for k, v in H2H.items()}}
+         "fbank": "fbank", "tera": "fbank", "tera_s2": "fbank", **{k: v[1] for k, v in H2H.items()}}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
@@ -65,6 +70,7 @@ LORA_TARGETS = {
 }
 LORA_TARGETS["fbank"] = []  # nothing to adapt
 LORA_TARGETS["tera"] = LORA_TARGETS["vit"]  # attention q/k/v/o of every layer
+LORA_TARGETS["tera_s2"] = LORA_TARGETS["tera"]
 LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
 LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
 _ATTN = ["attn.q", "attn.k", "attn.v", "attn.o"]  # the Conformer blocks' attention, as encoder.configs TARGETS
@@ -355,13 +361,18 @@ class TeraEncoder(nn.Module):
     """TERA-large / Mockingjay (see the module docstring): frame-level, so frames and lengths pass through."""
     label_map = (1, 0)
 
-    def __init__(self, d=768, layers=12, heads=12, ffn=3072, dropout=0.1, n_mels=80, small=False):
+    def __init__(self, d=768, layers=12, heads=12, ffn=3072, dropout=0.1, n_mels=80, small=False, stack=1):
         super().__init__()
         if small:  # --smoke
             d, layers, heads, ffn = 64, 2, 4, 128
-        self.input, self.norm, self.drop = nn.Linear(n_mels, d), nn.LayerNorm(d, eps=1e-12), nn.Dropout(dropout)
+        # stack > 1 (tera_s2): `stack` consecutive 10 ms frames concatenated per encoder frame (20 ms at 2)
+        self.stack = stack
+        self.input, self.norm, self.drop = nn.Linear(n_mels * stack, d), nn.LayerNorm(d, eps=1e-12), nn.Dropout(dropout)
         self.blocks = nn.ModuleList(PostLNBlock(d, heads, ffn, dropout) for _ in range(layers))
-        self.cfg = ArchConfig("tera_smoke" if small else "tera_large", d, layers, "fbank", 10)
+        name = ("tera_smoke" if small else "tera_large") + (f"_s{stack}" if stack > 1 else "")
+        self.cfg = ArchConfig(name, d, layers, "fbank", 10 * stack)
+        if stack > 1:  # 10 ms label t -> encoder frame round((t - offset) / stack), the frame's centre
+            self.label_map = (stack, (stack - 1) / 2)
 
     def init_weights(self, g):
         for m in self.modules():
@@ -381,7 +392,12 @@ class TeraEncoder(nn.Module):
         return pe
 
     def forward(self, feats, lengths, return_layers=False):
-        x = self.input(feats[..., :80])
+        m = feats[..., :80]
+        if self.stack > 1:  # as the 2026-11-12 diagnostic tera_stack2 (analysis/results/debug/debug_wrap.py)
+            t = m.shape[1] // self.stack
+            m = m[:, : self.stack * t].reshape(len(m), t, 80 * self.stack)
+            lengths = torch.div(lengths.to(m.device), self.stack, rounding_mode="floor").clamp(1, t)
+        x = self.input(m)
         x = self.drop(self.norm(x + self.positions(x.shape[1], x.shape[2], x.device).to(x.dtype)))
         key_mask = torch.arange(x.shape[1], device=x.device)[None, :] < lengths.to(x.device)[:, None]
         layers = []
@@ -577,7 +593,8 @@ def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
     with torch.random.fork_rng(devices=[]):  # torchaudio's constructors draw from the global RNG
         torch.manual_seed(seed_of(seed, arch))
         model = ({"hubert": HubertEncoder, "hubert_cnn": HubertEncoder, "hubert_mel": HubertMelEncoder,
-                  "cpc": CPCEncoder, "tera": TeraEncoder}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
+                  "cpc": CPCEncoder, "tera": TeraEncoder,
+                  "tera_s2": functools.partial(TeraEncoder, stack=2)}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
     model.init_weights(g)
     for p in model.parameters():
         p.requires_grad_(not freeze)

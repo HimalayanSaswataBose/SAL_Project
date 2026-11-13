@@ -24,7 +24,9 @@ from tasks.speaker_id.loss import build_loss as aam_loss
 TASK = "speaker_cpc"
 P, K = 32, 2
 CROP = 128           # 1.28 s = 20480 samples
-EVAL_FRAMES = 24000
+# waveform input in smaller eval batches (2026-11-13: conformer_cpcfe full rank ran out of memory on an
+# 11.6 GB GPU in the dev evaluation, as phone_cpc already does); training is unchanged
+EVAL_FRAMES = {"fbank": 24000, "wave": 8000}
 
 
 def main():
@@ -41,10 +43,14 @@ def main():
         info["loss"] = {"name": "aam_softmax", "margin": loss.margin, "scale": loss.scale}
     else:
         loss = nn.NLLLoss()
+        # ViT (the user, 2026-11-13): fixed 1.28 s input (longer inputs centre-cropped, so test_utt scores the
+        # middle 1.28 s of each utterance) and its CLS token, as in emotion_random / kws
+        extra = ({"model_kw": {"pool": "cls"}, "arch_kw": {"frames": CROP}} if args.arch == "vit"
+                 else {"model_kw": {"pool": "mean"}})
         model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "utterance", train.feat_dim,
-                                          decoder_kw={"hidden": ()}, model_kw={"pool": "mean"})
+                                          decoder_kw={"hidden": ()}, **extra)
         info["loss"] = {"name": "cross_entropy"}
-    eval_frames = 4000 if args.smoke else EVAL_FRAMES  # the login node allows 2 GiB
+    eval_frames = 4000 if args.smoke else EVAL_FRAMES["wave" if wave else "fbank"]  # the login node allows 2 GiB
     evaluate = lambda d: loader(d, BucketBatchSampler(d.lengths(), eval_frames, shuffle=False), collate_spans, args)
     fit(model, loader(train, ClassBalancedBatchSampler(train.labels, P, K, seed=args.seed), collate_spans, args),
         evaluate(dev), {"test": evaluate(test), "test_utt": evaluate(test_utt)}, loss, classes, cfg, run_dir, info,

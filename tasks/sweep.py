@@ -92,7 +92,7 @@ ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cn
             "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
             "conformer_cpcfe": "d1024_L4_cpcfe", "conformer_cpcfe_conv": "d1024_L4_cpcfe_convlora",
             "conformer_vitfe": "d1024_L4_vitfe", "fbank": "fbank_linear",
-            "tera": "tera_large"}  # as common/cli.py encoder_dir
+            "tera": "tera_large", "tera_s2": "tera_large_s2"}  # as common/cli.py encoder_dir
 
 
 def lr_tag(lr):

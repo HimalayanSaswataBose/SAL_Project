@@ -24,7 +24,7 @@ WAVE_FRAMES = {"lora": 6000, "head": 6000, "full": 4000}
 WAVE_EVAL_FRAMES = 8000
 # TERA-large attends over 10 ms frames: peak memory ~1.0 GB + 0.38 GB per 1000 frames (LoRA r256, measured
 # 2026-11-04), so 24k frames would need ~10 GB of a 12 GB GPU; 16k (~7.2 GB LoRA, ~7.9 GB full rank)
-ARCH_FRAMES = {"tera": 16000}
+ARCH_FRAMES = {"tera": 16000, "tera_s2": 16000}  # tera_s2: the same audio per batch as tera
 
 
 def main():
