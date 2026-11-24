@@ -11,6 +11,12 @@ Conformer: a random W0 frozen (head only), LoRA on top of it, or every weight tr
     vit     ViT on log-mel patches in the style of AST (Gong et al., 2021): 16 x 16 patches with stride
             10 (overlap 6), a CLS token, 12 pre-LN Transformer layers of 768 (12 heads, MLP 3072); ~86M.
             Emotion baseline: ViT trained from scratch on CREMA-D, 67.81% (SepTr, Ristea et al., 2022).
+    vit_s2  ViT for phoneme recognition (the user, 2026-11-16: complete the ViT baseline there): the same
+            16 x 16 patches, stride 10 across frequency but 2 across time, so CTC gets one token per 20 ms
+            as MelHuBERT and TERA-20ms (at AST's 100 ms steps, 44% of train-clean-100 utterances have more
+            phones than tokens). The 7 frequency patches of each step are concatenated and linearly mapped
+            to 768 (as conformer_vitfe joins them), learned positions per step, the same 12 pre-LN layers
+            with padding masked, no CLS token; ~90M.
     tera    TERA-large / Mockingjay (Liu et al., 2020, 2021; the user, 2026-11-04): 80 log-mel per 10 ms
             frame (no downsampling, as TERA), a linear input projection with sinusoidal positions, then 12
             post-LN BERT layers of 768 (12 heads, FFN 3072, GELU); BERT init N(0, 0.02); 85.1M. Phoneme
@@ -42,7 +48,7 @@ ARCH_STREAM = {"hubert": 5, "cpc": 6, "vit": 7, "tera": 9}  # SeedSequence keys 
 #   hubert_mel  HuBERT's Transformer fed log-mel instead of the waveform: pairs of 10 ms log-mel frames
 #               (160 values) through one frozen random linear map to the 512-d frames its convolutions
 #               would give, at HuBERT's 20 ms rate; LoRA on attention, as for the Conformer
-ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert", "tera_s2": "tera"}
+ALIAS = {"hubert_cnn": "hubert", "hubert_mel": "hubert", "tera_s2": "tera", "vit_s2": "vit"}
 # Head-to-heads (the user, 2026-11-03 21:40): our Conformer's 4 blocks (d 1024, 16 heads; W0 blocks of
 # encoder.build for the seed) on a baseline's own input system, whose random front end is taken from that
 # baseline's W0; a new linear map (stream 8) takes the front end's frames to 1024. "_conv" variants put
@@ -61,7 +67,7 @@ PROJ_STREAM = 8
 PLAIN = ("fbank",)
 ARCHS = ("conformer", *ARCH_STREAM, *ALIAS, *H2H, *PLAIN)
 INPUT = {"hubert": "wave", "cpc": "wave", "vit": "fbank", "hubert_cnn": "wave", "hubert_mel": "fbank",
-         "fbank": "fbank", "tera": "fbank", "tera_s2": "fbank", **{k: v[1] for k, v in H2H.items()}}
+         "fbank": "fbank", "tera": "fbank", "tera_s2": "fbank", "vit_s2": "fbank", **{k: v[1] for k, v in H2H.items()}}
 LORA_TARGETS = {
     "hubert": ["attention.q_proj", "attention.k_proj", "attention.v_proj", "attention.out_proj"],
     "vit": ["attn.q", "attn.k", "attn.v", "attn.o"],
@@ -71,6 +77,7 @@ LORA_TARGETS = {
 LORA_TARGETS["fbank"] = []  # nothing to adapt
 LORA_TARGETS["tera"] = LORA_TARGETS["vit"]  # attention q/k/v/o of every layer
 LORA_TARGETS["tera_s2"] = LORA_TARGETS["tera"]
+LORA_TARGETS["vit_s2"] = LORA_TARGETS["vit"]
 LORA_TARGETS["hubert_cnn"] = LORA_TARGETS["hubert"] + [f"feature_extractor.conv_layers.{i}.conv" for i in range(7)]
 LORA_TARGETS["hubert_mel"] = LORA_TARGETS["hubert"]
 _ATTN = ["attn.q", "attn.k", "attn.v", "attn.o"]  # the Conformer blocks' attention, as encoder.configs TARGETS
@@ -126,8 +133,22 @@ class HubertEncoder(nn.Module):
                 nn.init.zeros_(m.bias)
 
     def forward(self, wave, lengths, return_layers=False):
-        layers, out_len = self.model.extract_features(wave, lengths)
+        x, out_len = self.conv_features(wave, lengths)  # = self.model.extract_features, front end checkpointed
+        layers = self.model.encoder.extract_features(x, out_len)
         return (layers[-1], out_len, layers) if return_layers else (layers[-1], out_len)
+
+    def conv_features(self, wave, lengths):
+        """The waveform convolutions (torchaudio FeatureExtractor.forward). When they train (full rank), each
+        layer is checkpointed: 2026-11-13, emotion_random full rank ran out of memory on a 12 GB GPU (11 GB in
+        use) storing conv, GroupNorm and GELU outputs of 5 s CREMA-D clips at 3.2 ms. The layers have no
+        dropout, so the recomputed values are the same numbers."""
+        fe = self.model.feature_extractor
+        if not (self.training and torch.is_grad_enabled() and any(p.requires_grad for p in fe.parameters())):
+            return fe(wave, lengths)
+        x = wave.unsqueeze(1)
+        for layer in fe.conv_layers:
+            x, lengths = torch.utils.checkpoint.checkpoint(layer, x, lengths, use_reentrant=False)
+        return x.transpose(1, 2), lengths
 
     def front_and_lengths(self, x, lengths):
         return self.model.feature_extractor(x, lengths)
@@ -287,8 +308,8 @@ class ViTBlock(nn.Module):
         self.norm2 = nn.LayerNorm(d)
         self.mlp = nn.Sequential(nn.Linear(d, mlp), nn.GELU(), nn.Dropout(dropout), nn.Linear(mlp, d), nn.Dropout(dropout))
 
-    def forward(self, x):
-        x = x + self.attn(self.norm1(x))
+    def forward(self, x, key_mask=None):
+        x = x + self.attn(self.norm1(x), key_mask)
         return x + self.mlp(self.norm2(x))
 
 
@@ -340,6 +361,55 @@ class ViTEncoder(nn.Module):
             layers.append(x)
         x = self.norm(x)
         n = torch.full((len(x),), x.shape[1], device=x.device, dtype=torch.long)
+        return (x, n, layers) if return_layers else (x, n)
+
+
+class ViTFrameEncoder(nn.Module):
+    """vit_s2 (module docstring): ViT's patches with a 20 ms time stride, one token per step. Input:
+    normalised log-mel (B, T, 80); padded by 7 frames before and 8 after, so step j's 16-frame patch is
+    centred between 10 ms frames 2j and 2j + 1 and T frames give ceil(T / 2) steps. Output (B, T', 768)."""
+    label_map = (2, 0.5)  # as hubert_mel: 10 ms frames 2j and 2j + 1 -> step j
+    MAX_STEPS = 1800  # 36 s; the longest phoneme_ctc utterance (test-clean) is 34.9 s
+
+    def __init__(self, n_mels=80, d=768, layers=12, heads=12, mlp=3072, patch=16, stride=10, step=2, dropout=0.1,
+                 small=False):
+        super().__init__()
+        if small:  # --smoke
+            d, layers, heads, mlp = 64, 2, 4, 128
+        self.patch, self.step = patch, step
+        self.proj = nn.Conv2d(1, d, kernel_size=patch, stride=(stride, step))
+        self.merge = nn.Linear(((n_mels - patch) // stride + 1) * d, d)
+        self.pos = nn.Parameter(torch.zeros(1, self.MAX_STEPS, d))
+        self.blocks = nn.ModuleList(ViTBlock(d, heads, mlp, dropout) for _ in range(layers))
+        self.norm = nn.LayerNorm(d)
+        self.drop = nn.Dropout(dropout)
+        self.cfg = ArchConfig("vit_smoke_s2" if small else "vit_base_s2", d, layers, "fbank", 10 * step)
+
+    def init_weights(self, g):  # as ViTEncoder
+        for m in self.modules():
+            if isinstance(m, (nn.Linear, nn.Conv2d)):
+                nn.init.trunc_normal_(m.weight, std=0.02, generator=g)
+                nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.LayerNorm):
+                nn.init.ones_(m.weight)
+                nn.init.zeros_(m.bias)
+        nn.init.trunc_normal_(self.pos, std=0.02, generator=g)
+
+    def forward(self, feats, lengths, return_layers=False):
+        left = (self.patch - self.step) // 2
+        x = F.pad(feats[..., :80], (0, 0, left, self.patch - 1 - left))
+        x = self.proj(x.transpose(1, 2).unsqueeze(1))           # (B, d, F', T')
+        x = self.merge(x.permute(0, 3, 2, 1).flatten(2))         # (B, T', F' * d) -> (B, T', d)
+        t = x.shape[1]
+        assert t <= self.MAX_STEPS, f"{t} steps > MAX_STEPS {self.MAX_STEPS}"
+        x = self.drop(x + self.pos[:, :t])
+        n = torch.div(lengths.to(x.device) + self.step - 1, self.step, rounding_mode="floor").clamp(1, t)
+        key_mask = torch.arange(t, device=x.device)[None, :] < n[:, None]
+        layers = []
+        for block in self.blocks:
+            x = block(x, key_mask)
+            layers.append(x)
+        x = self.norm(x)
         return (x, n, layers) if return_layers else (x, n)
 
 
@@ -594,7 +664,7 @@ def build_arch(arch, seed=0, frames=None, freeze=True, small=False):
         torch.manual_seed(seed_of(seed, arch))
         model = ({"hubert": HubertEncoder, "hubert_cnn": HubertEncoder, "hubert_mel": HubertMelEncoder,
                   "cpc": CPCEncoder, "tera": TeraEncoder,
-                  "tera_s2": functools.partial(TeraEncoder, stack=2)}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
+                  "tera_s2": functools.partial(TeraEncoder, stack=2), "vit_s2": ViTFrameEncoder}[arch](small=small) if arch != "vit" else ViTEncoder(frames, small=small))
     model.init_weights(g)
     for p in model.parameters():
         p.requires_grad_(not freeze)

@@ -27,7 +27,11 @@ This is for node-local --runs such as /scratch: the mirror in home is visible fr
 A run counts as done when results.json exists under --runs or --mirror; done runs are skipped,
 so a sweep cut short by the session limit resumes where it stopped. An unfinished run directory
 (and its mirror) is renamed <name>.partial-<time> and that run starts over (checkpoints hold no
-optimiser state). The sweep refuses to start while an unfinished run was written to in the last
+optimiser state), unless a mid-run resume state exists (common/resume.py; 2026-11-16, written by PC
+workers): in the unfinished directory, in <runs>/.resume/<run id> or in <mirror>/.resume/<run id> (on Ada,
+~/SAL_Project/runs/.resume, where PC workers upload). The newest goes into the new run directory and the run
+goes on from it; a copy in the mirror's .resume stays until the run has finished (an Ada session can end
+before it does), and is marked .failed if the resumed run fails, so the next attempt starts from W0. The sweep refuses to start while an unfinished run was written to in the last
 30 min, which usually means another sweep is still running it (--force overrides).
 
 Seeds: every run gets --seed (default 0), passed explicitly; it sets every initialisation and
@@ -57,6 +61,15 @@ import threading
 import time
 from pathlib import Path
 
+try:  # leases shared with other executors (a PC worker): tasks/leases.py; stdlib only
+    from tasks import leases
+except ImportError:  # run from a copy without it
+    leases = None
+try:  # mid-run resume states (common/resume.py); stdlib only
+    from common import resume as rs
+except ImportError:
+    rs = None
+
 ROOT = Path(__file__).resolve().parents[1]
 RANKS = (8, 16, 32, 64, 128, 256)
 EXIT_DEFERRED = 3  # some runs were left for the next session because of --deadline
@@ -69,7 +82,7 @@ CONDITIONS = {  # name -> (train.py flags, run-name suffix as built in common/cl
 }
 ACTIVE_SECONDS = 1800  # an unfinished run written to this recently is taken to be still running
 MIRROR_EVERY = 300     # seconds between refreshes of a running run's mirrored logs
-MIRROR_FILES = ("config.json", "log.jsonl", "epochs.jsonl", "results.json", "console.log")
+MIRROR_FILES = ("config.json", "log.jsonl", "epochs.jsonl", "results.json", "console.log", "resumed.json")
 TASKS = {  # name -> (module, extra train.py flags, run group)
     "phoneme": ("tasks.phoneme.train", [], "phoneme"),
     **{f"place_manner:{t}": ("tasks.place_manner.train", ["--target", t], f"place_manner_{t}")
@@ -92,7 +105,7 @@ ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cn
             "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
             "conformer_cpcfe": "d1024_L4_cpcfe", "conformer_cpcfe_conv": "d1024_L4_cpcfe_convlora",
             "conformer_vitfe": "d1024_L4_vitfe", "fbank": "fbank_linear",
-            "tera": "tera_large", "tera_s2": "tera_large_s2"}  # as common/cli.py encoder_dir
+            "tera": "tera_large", "tera_s2": "tera_large_s2", "vit_s2": "vit_base_s2"}  # as common/cli.py encoder_dir
 
 
 def lr_tag(lr):
@@ -191,21 +204,61 @@ def lane(device, todo, workers, state):
             job = todo.get_nowait()
         except queue.Empty:
             return
+        rid = str(job["out"].relative_to(state["runs"]))
+        # a mid-run resume state of this run (common/resume.py): its own unfinished directory, or one fetched or
+        # uploaded for it; then only the rest of the run has to fit before the deadline
+        found = rs.latest(job["out"], *(r / rid for r in state["resume_roots"])) if rs else None
+        left = 1.0
+        if found is not None:
+            m = rs.meta(found)
+            left = max(0.15, 1 - m.get("step", 0) / max(1, m.get("max_steps", 1)))
         # --deadline (end of the GPU session): do not start a run if finished runs of its kind, or
         # failing that SSL runs (the slower kind), took longer than the time left.
         took = state["took"].get(kind(job)) or state["took"].get(f"{job['mode']}:ssl")
+        took = took and took * left
         if state["deadline"] and took and time.time() + took > state["deadline"]:
             state["deferred"].append(job["out"].name)
             log(f"defer {job['out'].name}: ~{took / 60:.0f} min needed, "
                 f"{max(0, state['deadline'] - time.time()) / 60:.0f} min left before the deadline")
             continue
+        # 2026-11-16 (a PC's GPU joins or leaves the work): lease the run first; one leased by another executor,
+        # or finished meanwhile by one, is theirs. The lease is renewed with every mirror refresh.
+        root = state["leases"]
+        if root is not None and results_file(job) is None and not leases.acquire(root, rid):
+            log(f"skip  {job['out'].name}: leased by {leases.holder(root, rid)}")
+            continue
+        if results_file(job) is not None:
+            log(f"skip  {job['out'].name}: finished meanwhile by another executor")
+            if root is not None:
+                leases.release(root, rid)
+            drop_states(state, rid)
+            continue
         out, t0 = job["out"], time.time()
-        stamp = time.strftime("%m%d%H%M%S")
+        stamp, asides = time.strftime("%m%d%H%M%S"), []
         for d in copies(job):
             if d.exists():
-                d.rename(d.with_name(f"{d.name}.partial-{stamp}"))
-                log(f"moved unfinished {d} -> {d.name}.partial-{stamp}")
+                aside, k = d.with_name(f"{d.name}.partial-{stamp}"), 1
+                while aside.exists():
+                    aside, k = d.with_name(f"{d.name}.partial-{stamp}-{k}"), k + 1
+                d.rename(aside)
+                asides.append(aside)
+                log(f"moved unfinished {d} -> {aside.name}")
+                if found is not None and found[1].parent == d:  # the state was in it
+                    found = (found[0], aside / found[1].name, aside / found[2].name)
         out.mkdir(parents=True)
+        sources = []  # the copies of the state this run starts from
+        if found is not None:
+            keep = state["mirror_resume"] is not None and found[1].parent == state["mirror_resume"] / rid
+            m = rs.meta(found)
+            try:
+                sources = [rs.place(found, out, move=not keep)] + ([found] if keep else [])
+                log(f"resume {out.name} at epoch {found[0]} (step {m.get('step')}), saved on {m.get('host')} "
+                    f"({m.get('gpu')}) {m.get('time')}")
+            except OSError as e:
+                log(f"could not take the resume state of {out.name} ({e}): starting from W0")
+        for d in asides:  # resume states left in the unfinished copy (older, failed): up to ~1.5 GB each
+            for f in list(d.glob("resume-e*")) + list(d.glob(".resume-e*")):
+                f.unlink(missing_ok=True)
         log(f"start {out.name} on {'GPU ' + device if device != 'cpu' else 'CPU'}")
         with open(out / "console.log", "w") as console:
             proc = subprocess.Popen([*job["cmd"], "--num-workers", str(workers)], cwd=ROOT, env=env,
@@ -215,13 +268,37 @@ def lane(device, todo, workers, state):
                     proc.wait(timeout=MIRROR_EVERY)
                 except subprocess.TimeoutExpired:
                     mirror(job)
+                    if root is not None and not leases.renew(root, rid):
+                        log(f"lease on {out.name} lost (expired, or taken over): keep going")
         rc = proc.returncode
         mirror(job, final=True)
+        if results_file(job) is not None:
+            drop_states(state, rid, out)
+        elif rc and sources and "resumed at epoch" not in (out / "console.log").read_text(errors="replace"):
+            # the state itself could not be loaded: none of its copies again (a run that failed later keeps it)
+            for d in [out] + [r / rid for r in state["resume_roots"]]:
+                for e, pt, js in rs.states(d):
+                    if e == sources[0][0]:
+                        js.rename(js.with_name(js.name + ".failed"))
+            log(f"{out.name} failed while loading its resume state (epoch {sources[0][0]}): marked .failed")
+        if root is not None:
+            leases.release(root, rid)
         if rc:
             state["failed"].append(out.name)
         else:
             state["took"][kind(job)] = max(state["took"].get(kind(job), 0), time.time() - t0)
         log(f"end   {out.name} exit {rc} ({(time.time() - t0) / 60:.0f} min)")
+
+
+def drop_states(state, rid, out=None):
+    """A finished run's resume states (its own, fetched or uploaded copies) are of no more use."""
+    if rs is None:
+        return
+    for r in state["resume_roots"]:
+        rs.remove(r / rid)
+    for _, pt, js in rs.states(out) if out is not None else []:
+        js.unlink(missing_ok=True)
+        pt.unlink(missing_ok=True)
 
 
 def report(args):
@@ -317,7 +394,10 @@ def main():
             sec = run_seconds(j)
             if sec and (seed == args.seed or kind(j) not in took):
                 took[kind(j)] = max(took.get(kind(j), 0), sec + 120)  # + test evaluation and start-up
-    state = {"failed": failed, "deferred": [], "took": took, "deadline": args.deadline}
+    state = {"failed": failed, "deferred": [], "took": took, "deadline": args.deadline, "runs": Path(args.runs),
+             "leases": Path(args.mirror) / ".leases" if args.mirror and leases is not None and leases.ENABLED else None,
+             "mirror_resume": Path(args.mirror) / ".resume" if args.mirror else None}
+    state["resume_roots"] = [Path(args.runs) / ".resume"] + ([state["mirror_resume"]] if args.mirror else [])
     threads = [threading.Thread(target=lane, args=(d, q, workers, state)) for d in lanes]
     for t in threads:
         t.start()
