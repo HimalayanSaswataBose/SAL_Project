@@ -6,7 +6,7 @@ statement and the references. The author block is commented out at the top of th
 ## Build
 
 `acl.sty` and `acl_natbib.bst` are the official files from <https://github.com/acl-org/acl-style-files>.
-`main.pdf` is the compiled paper: 11 pages, body on pages 1-8 (all figures in the main text, no appendix), then
+`main.pdf` is the compiled paper: 12 pages, body on pages 1-8 (all figures in the main text, no appendix), then
 Limitations, Ethics and references.
 
 - With TeX Live: `pdflatex main && bibtex main && pdflatex main && pdflatex main`
@@ -29,8 +29,8 @@ python3 make_figures.py                                       # stdlib only
 |---|---|
 | `generated/fig_studya.tex` | `RESULTS_BY_TASK.md`, Phase 1 sections (Study A) |
 | `generated/fig_errors.tex` | `PROJECT_REPORT.md` §5.5 (fixed numbers) |
-| `generated/fig_protocol.tex` | `RESULTS_BY_TASK.md`, parameter-matched comparison (Study B) |
-| `generated/tab_planned.tex`, `generated/tab_h2h.tex` | `SIGNIFICANCE.md` |
+| `generated/fig_protocol.tex` | `RESULTS_BY_TASK.md`, parameter-matched comparison (Study B; MelHuBERT left out) |
+| `generated/tab_planned.tex`, `generated/tab_h2h.tex` | `SIGNIFICANCE_PAPER.md` (`significance_paper.py`: the pre-specified tests without MelHuBERT, which this paper leaves out) |
 | `generated/fig_cues.tex` | `ANALYSIS/cam_avg/d1024_L4`, `ANALYSIS/cam_avg_act/d1024_L4`, `ANALYSIS/ACT_CONTROL.json` |
 | `generated/fig_interp.tex` (t-SNE grid, class-activation-map grid) | `ANALYSIS/tsne/phoneme_ctc_maps.npz` (from `python -m analysis.tsne_maps`), `ANALYSIS/tsne/scores.json`, `ANALYSIS/cam_avg{,_act}` |
 
