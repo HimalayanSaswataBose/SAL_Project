@@ -22,7 +22,7 @@ project's final reports. No number in a figure or result table is typed by hand.
 
 ```
 python3 make_figures.py                                       # stdlib only
-~/.venvs/sal/bin/python make_figures.py --profiles            # also fig_cues.tex, fig_interp.tex (reads .npz, needs numpy)
+~/.venvs/sal/bin/python make_figures.py --profiles            # also fig_cues, fig_tsne, fig_cam_{lm,pa,vit} (reads .npz, needs numpy)
 ```
 
 | file | source |
@@ -32,7 +32,7 @@ python3 make_figures.py                                       # stdlib only
 | `generated/fig_protocol.tex` | `RESULTS_BY_TASK.md`, parameter-matched comparison (Study B; MelHuBERT left out) |
 | `generated/tab_planned.tex`, `generated/tab_h2h.tex` | `SIGNIFICANCE_PAPER.md` (`significance_paper.py`: the pre-specified tests without MelHuBERT, which this paper leaves out) |
 | `generated/fig_cues.tex` | `ANALYSIS/cam_avg/d1024_L4`, `ANALYSIS/cam_avg_act/d1024_L4`, `ANALYSIS/ACT_CONTROL.json` |
-| `generated/fig_interp.tex` (t-SNE grid, class-activation-map grid) | `ANALYSIS/tsne/phoneme_ctc_maps.npz` (from `python -m analysis.tsne_maps`), `ANALYSIS/tsne/scores.json`, `ANALYSIS/cam_avg{,_act}` |
+| `generated/fig_tsne.tex` (t-SNE grid), `generated/fig_cam_{lm,pa,vit}.tex` (one map figure per model: Grad-CAM at full rank, HiResCAM at every configuration) | `ANALYSIS/tsne/phoneme_ctc_maps.npz` (from `python -m analysis.tsne_maps`), `ANALYSIS/tsne/scores.json`, `ANALYSIS/cam_avg{,_act}` |
 
 The t-SNE scatters and the heat maps are drawn natively (marks; quantised rectangles) and kept small enough for
 TeX's main memory.
