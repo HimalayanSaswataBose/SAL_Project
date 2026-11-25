@@ -244,7 +244,7 @@ def cam_grid(z, m, y, rows=20):
 
 
 GRID = "scale only axis, width=0.82cm, height=0.82cm"  # t-SNE, one column
-CAMP = "scale only axis, width=0.72cm, height=0.72cm"  # per-model HiResCAM, one column
+CAMP = "scale only axis, width=0.645cm, height=0.645cm"  # per-model maps (10 columns), one column
 
 
 def tsne_grid(maps, scores, per_phone=5):
@@ -291,7 +291,7 @@ CAM_PHONES = ("S", "M", "IY")
 CAM_MODELS = [("d1024_L4", "lm"), ("d1024_L4_patch", "pa"), ("vit_base_s2", "vit")]
 
 
-def heat_paths(level, x_of, x_end):
+def heat_paths(level, x_of, x_end, pal="cb"):
     """TikZ for a quantised map level[t, row] (0 = white, not drawn): runs of equal level along time, merged across
     adjacent rows when they span the same times, drawn as one \\fill path per level (memory-light for TeX)."""
     runs = []  # (t0, t1, row0, row1, k)
@@ -321,21 +321,21 @@ def heat_paths(level, x_of, x_end):
     for k in sorted({r[4] for r in runs}):
         rects = " ".join(f"({x_of(t0):.1f},{r0 - 0.5:.1f}) rectangle ({x_end(t1) + 0.25:.2f},{r1 + 0.6:.1f})"
                          for t0, t1, r0, r1, kk in runs if kk == k)
-        out.append(f"\\fill[cb{k}] {rects};")
+        out.append(f"\\fill[{pal}{k}] {rects};")
     return "\n".join(out)
 
 
 def cam_model_fig(analysis, enc, phones=CAM_PHONES):
-    """One tikzpicture for one model: average maps (rows: phones; columns: Grad-CAM at full rank, then HiResCAM at
-    every configuration from head only to full rank), each scaled to its maximum."""
+    """One tikzpicture for one model: per phone (rows), the average input log-mel, then average maps (Grad-CAM at
+    full rank, HiResCAM at every configuration from head only to full rank), each scaled to its range."""
     import numpy as np
     hz = mel_centres_hz()
     row_of = lambda f: (min(range(80), key=lambda b: abs(hz[b] - f)) - 2) / 5  # 16 rows of 5 mel bins
     cam = analysis / "cam_avg" / enc
     run = lambda mode: next(iter(sorted(cam.glob(f"{mode}_s*.npz"))), None)
     runs = {mode: np.load(run(mode)) for mode, _ in MODE_KEYS if run(mode)}
-    cols = [("full", "cam")] + [(mode, "hires") for mode, _ in MODE_KEYS]  # Grad-CAM: full rank only
-    heads = [""] + ["h" if m == "head" else "F" if m == "full" else k for m, k in MODE_KEYS]
+    cols = [("head", "spec"), ("full", "cam")] + [(mode, "hires") for mode, _ in MODE_KEYS]  # Grad-CAM: full rank only
+    heads = ["", ""] + ["h" if m == "head" else "F" if m == "full" else k for m, k in MODE_KEYS]
     lines = ["\\begin{tikzpicture}",
              f"\\begin{{groupplot}}[group style={{group size={len(cols)} by {len(phones)}, horizontal sep=0.04cm, "
              "vertical sep=0.05cm}, " + CAMP + ",",
@@ -355,20 +355,22 @@ def cam_model_fig(analysis, enc, phones=CAM_PHONES):
                 opts.append(f"ylabel={{/{ph.lower()}/}}")
             lines.append("\\nextgroupplot[" + ", ".join(opts) + "]")
             z = runs.get(mode)
-            if z is None or float(z[f"{m}_n"][y]) == 0:
+            if z is None or (m != "spec" and float(z[f"{m}_n"][y]) == 0):
                 continue
             g = cam_grid(z, m, y, rows=16)                      # (31 frames, 16 rows)
             g = np.stack([g[t:t + 2].mean(0) for t in range(0, g.shape[0], 2)])  # 16 bins of 20 ms
-            g = g / max(g.max(), 1e-12)
+            g = (g - g.min()) / max(g.max() - g.min(), 1e-12) if m == "spec" else g / max(g.max(), 1e-12)
             level = np.rint(g * 8).astype(int)  # 0 (white, not drawn) .. 8
-            lines.append(heat_paths(level, x_of=lambda t: 2 * t - 15.5, x_end=lambda t: min(2 * t + 2 - 15.5, 15.5)))
+            lines.append(heat_paths(level, x_of=lambda t: 2 * t - 15.5, x_end=lambda t: min(2 * t + 2 - 15.5, 15.5),
+                                    pal="gy" if m == "spec" else "cb"))
             lines.append(f"\\draw[densely dashed, cVI, line width=0.3pt] ({-half:.1f},-0.5) -- ({-half:.1f},15.5) "
                          f"({half:.1f},-0.5) -- ({half:.1f},15.5);")
     lines += ["\\end{groupplot}",
-              "\\node[font=\\tiny, anchor=south, inner sep=0.5pt, align=center] at ([yshift=0.4mm]group c1r1.north) {Grad-CAM\\\\[-0.5ex]F};",
-              "\\draw[black!60, line width=0.3pt] ([yshift=3.1mm]group c2r1.north west) -- ([yshift=3.1mm]group c9r1.north east);",
-              "\\node[font=\\tiny, anchor=south, inner sep=0.5pt] at ($([yshift=3.1mm]group c2r1.north west)!0.5!"
-              "([yshift=3.1mm]group c9r1.north east)$) {HiResCAM, head only (h) to full rank (F)};",
+              "\\node[font=\\tiny, anchor=south, inner sep=0.5pt, align=center] at ([yshift=0.4mm]group c1r1.north) {log-mel\\\\[-0.5ex]input};",
+              "\\node[font=\\tiny, anchor=south, inner sep=0.5pt, align=center] at ([yshift=0.4mm]group c2r1.north) {Grad-\\\\[-0.5ex]CAM F};",
+              "\\draw[black!60, line width=0.3pt] ([yshift=3.1mm]group c3r1.north west) -- ([yshift=3.1mm]group c10r1.north east);",
+              "\\node[font=\\tiny, anchor=south, inner sep=0.5pt] at ($([yshift=3.1mm]group c3r1.north west)!0.5!"
+              "([yshift=3.1mm]group c10r1.north east)$) {HiResCAM, head only (h) to full rank (F)};",
               "\\end{tikzpicture}"]
     return "\n".join(lines) + "\n"
 
