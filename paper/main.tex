@@ -314,14 +314,14 @@ $\Wz$ and train the same head, so the trainable part is the only variable along 
 Task & Study A: data, split (train / test); metric & Study B: each baseline's protocol & Other public corpora at this scale \\
 \midrule
 Phoneme & LS-100, MFA segments, 39 phones (3.5M / 189k); macro-F1 & SUPERB PR, LS-100, CTC (28.5k / 2.6k utt.); PER &
-LibriSpeech 960\,h; TIMIT, 5\,h hand-labelled \citep{garofolo1993timit}; Buckeye, conversational
+LibriSpeech 960\,h; TIMIT, 5\,h, time-aligned phones \citep{garofolo1993timit}; Buckeye, conversational
 \citep{pitt2005buckeye}; L2-ARCTIC, accented \citep{zhao2018l2arctic}; IPAPack++, 17k\,h \citep{zhu2025zipa} \\
 Speaker & LS-100, held-out session, 209 spk.\ (15.5k / 4.2k); macro-F1 & CPC split, 251 spk., 1.28\,s windows
 (20.5k / 53.5k); accuracy & VoxCeleb1, 1,251 spk., 352\,h \citep{nagrani2017voxceleb}; VoxCeleb2, 6,112 spk., 2.4k\,h
 \citep{chung2018voxceleb2} \\
 Emotion & CREMA-D by actor, 6 classes (5.8k / 820); macro-F1 & CREMA-D, random 70/15/15 (5.2k / 1.1k); accuracy &
-IEMOCAP, 12\,h \citep{busso2008iemocap}; RAVDESS, 24 actors \citep{livingstone2018ravdess}; MSP-Podcast, 100+\,h
-\citep{lotfian2019msppodcast} \\
+IEMOCAP, 12\,h \citep{busso2008iemocap}; RAVDESS, 24 actors \citep{livingstone2018ravdess}; MSP-Podcast, 409\,h
+\citep{busso2025msppodcast} \\
 Keywords & -- & Speech Commands v2, 35 words (84.8k / 11.0k); accuracy & MSWC, 23M clips, 50 languages
 \citep{mazumder2021mswc}; Fluent Speech Commands, 19\,h \citep{lugosch2019fsc} \\
 \bottomrule
