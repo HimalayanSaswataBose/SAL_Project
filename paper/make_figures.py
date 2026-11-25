@@ -310,10 +310,151 @@ def cues_figure(analysis, act):
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------- interpretability: t-SNE and class-activation maps
+
+MANNER_OF = {**{p: "st" for p in "B D G K P T".split()}, **{p: "af" for p in "CH JH".split()},
+             **{p: "fr" for p in "DH F HH S SH TH V Z ZH".split()}, **{p: "na" for p in "M N NG".split()},
+             **{p: "li" for p in "L R".split()}, **{p: "gl" for p in "W Y".split()},
+             **{p: "vo" for p in "AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW".split()}}
+MANNER_NAME = [("st", "stops"), ("af", "affricates"), ("fr", "fricatives"), ("na", "nasals"), ("li", "liquids"),
+               ("gl", "glides"), ("vo", "vowels")]
+TSNE_MODELS = [("d1024_L4", "log-mel"), ("d1024_L4_patch", "patch"), ("hubert_base", "HuBERT"),
+               ("hubert_base_mel", "MelHuBERT"), ("tera_large_s2", "TERA"), ("vit_base_s2", "ViT")]
+MODE_KEYS = [("head", "h"), ("lora_r8", "8"), ("lora_r16", "16"), ("lora_r32", "32"), ("lora_r64", "64"),
+             ("lora_r128", "128"), ("lora_r256", "256"), ("full", "F")]
+PANEL = "scale only axis, width=1.62cm, height=1.62cm"
+
+
+def tsne_row(maps, scores, enc, per_phone, legend=False, label=None, xlabels=True):
+    """One tikzpicture: the t-SNE maps of `enc` from head only to full rank (test segments, `per_phone` per phone,
+    each map scaled to [-1, 1]), coloured by manner; title: rank and 10-NN accuracy on the representation."""
+    import numpy as np
+    classes = [str(c) for c in maps["classes"]]
+    rng = np.random.default_rng(0)
+    lines = ["\\begin{tikzpicture}",
+             "\\begin{groupplot}[group style={group size=8 by 1, horizontal sep=0.2cm}, " + PANEL + ",",
+             "  xmin=-1.08, xmax=1.08, ymin=-1.08, ymax=1.08, xtick=\\empty, ytick=\\empty, title style={font=\\scriptsize, "
+             "yshift=-1.2ex}]"]
+    for c, (mode, short) in enumerate(MODE_KEYS):
+        key = next((k[:-5] for k in maps.files if k.startswith(f"{enc}__{mode}_s") and k.endswith("__emb")), None)
+        sc = next((r for r in scores if r["task"] == "phoneme_ctc" and r["encoder"] == enc and r["mode"] == mode), None)
+        knn = f"kNN {sc['knn10']:.2f}".replace(" 0.", " .") if sc else ""
+        name = "head only" if mode == "head" else "full rank" if mode == "full" else f"LoRA $r{short}$"
+        title = (name + ("\\\\[-0.4ex]" + knn if knn else "")) if xlabels else knn
+        opts = [f"title={{{title}}}", "title style={align=center}"]
+        if c == 0 and label:
+            opts.append(f"ylabel={{{label}}}, ylabel style={{font=\\scriptsize}}")
+        if c == 0 and legend:
+            opts.append("legend style={at={(0,1.5)}, anchor=south west, legend columns=7, font=\\scriptsize, draw=none, "
+                        "/tikz/every even column/.append style={column sep=0.3cm}}")
+        lines.append("\\nextgroupplot[" + ", ".join(opts) + "]")
+        if key is None:
+            continue
+        emb, ntr, y = maps[f"{key}__emb"], int(maps[f"{key}__ntr"]), maps[f"{key}__y"]
+        e, yt = emb[ntr:], y[ntr:]
+        centre = (e.max(0) + e.min(0)) / 2
+        e = (e - centre) / max(float(np.abs(e - centre).max()), 1e-9)
+        pick = [i for ph in range(len(classes)) for i in
+                rng.permutation(np.flatnonzero(yt == ph))[:per_phone]]
+        order = sorted(pick, key=lambda i: (MANNER_OF[classes[yt[i]]] != "vo", i))  # vowels first, behind
+        if legend and c == 0:
+            for k, name in MANNER_NAME:
+                lines.append(f"\\addlegendimage{{only marks, mark=square*, mark size=1.5pt, m{k}}}\\addlegendentry{{{name}}}")
+        for k, _ in [("vo", "")] + [m for m in MANNER_NAME if m[0] != "vo"]:  # vowels first, behind
+            pts = " ".join(f"({e[i, 0]:.2f},{e[i, 1]:.2f})" for i in order if MANNER_OF[classes[yt[i]]] == k)
+            if pts:
+                lines.append(f"\\addplot[only marks, mark=square*, mark size=0.36pt, m{k}, forget plot] coordinates {{{pts}}};")
+    lines += ["\\end{groupplot}", "\\end{tikzpicture}"]
+    return "\n".join(lines) + "\n"
+
+
+def cam_grid(z, m, y, rows=20):
+    """Average map of phone y: (31 time steps, `rows` frequency rows), scaled to its maximum."""
+    import numpy as np
+    if m == "spec":
+        g = z["spec"][y] / np.maximum(z["spec_n"][y][:, None], 1)
+        g = g.reshape(g.shape[0], rows, -1).mean(2)
+        return (g - g.min()) / max(g.max() - g.min(), 1e-12)
+    g = z[f"{m}_acc"][y] / max(float(z[f"{m}_n"][y]), 1)
+    g = g.reshape(g.shape[0], rows, -1).mean(2)
+    return g / max(g.max(), 1e-12)
+
+
+def cam_row(analysis, enc, phone, label=None, titles=True, colorbar=False):
+    """One tikzpicture: the phone's average log-mel, then Grad-CAM (head only), HiResCAM from head only to full rank,
+    and the activation-only control of the frozen front end, as heat maps (time x frequency)."""
+    import numpy as np
+    cam = analysis / "cam_avg" / enc
+    act = analysis / "cam_avg_act" / enc
+    run = lambda mode: next(iter(sorted(cam.glob(f"{mode}_s*.npz"))), None)
+    hd = np.load(run("head"))
+    y = [str(c) for c in hd["classes"]].index(phone)
+    half = float(hd["dur"][y] / max(hd["n_item"][y], 1) / 2)
+    hz = mel_centres_hz()
+    row_of = lambda f: (min(range(80), key=lambda b: abs(hz[b] - f)) - 1.5) / 4
+    cols = [("log-mel", hd, "spec"), ("Grad-CAM, h", hd, "cam"), ("HiResCAM, h", hd, "hires")]
+    for mode, short in (("lora_r8", "$r8$"), ("lora_r64", "$r64$"), ("lora_r256", "$r256$"), ("full", "full")):
+        f = run(mode)
+        cols.append((short, np.load(f) if f else None, "hires"))
+    a0 = next(iter(sorted(act.glob("head_s*.npz"))), None)
+    cols.append(("activation", np.load(a0) if a0 else None, "act"))
+    lines = ["\\begin{tikzpicture}",
+             "\\begin{groupplot}[group style={group size=8 by 1, horizontal sep=0.2cm}, " + PANEL + ",",
+             "  xmin=-15.5, xmax=15.5, ymin=-0.5, ymax=19.5, enlargelimits=false, axis on top,",
+             "  tick label style={font=\\tiny}, title style={font=\\scriptsize, yshift=-1.2ex}, xtick=\\empty, ytick=\\empty]"]
+    for c, (name, z, m) in enumerate(cols):
+        opts = [f"title={{{name if titles else ''}}}"]
+        if c == 0:
+            opts.append("ytick={" + ",".join(f"{row_of(f):.2f}" for f in (500, 1000, 2000, 4000, 7600)) +
+                        "}, yticklabels={.5,1,2,4,8}")
+            if label:
+                opts.append(f"ylabel={{{label}}}, ylabel style={{font=\\scriptsize, yshift=-0.5ex}}")
+        lines.append("\\nextgroupplot[" + ", ".join(opts) + "]")
+        if z is None or (m != "spec" and float(z[f"{m}_n"][y]) == 0):
+            continue
+        g = cam_grid(z, m, y)
+        level = np.rint(g * 8).astype(int)  # 0 (white, not drawn) .. 8
+        pal = "gy" if m == "spec" else "cb"
+        rects = []
+        for r in range(level.shape[1]):
+            t = 0
+            while t < level.shape[0]:
+                k, t1 = level[t, r], t
+                while t1 + 1 < level.shape[0] and level[t1 + 1, r] == k:
+                    t1 += 1
+                if k > 0:
+                    rects.append(f"\\fill[{pal}{k}] ({t - 15.5},{r - 0.5}) rectangle ({t1 - 14.35:.2f},{r + 0.65:.2f});")  # overlap: no seams
+                t = t1 + 1
+        lines.append("\n".join(rects))
+        lines.append(f"\\draw[densely dashed, cVI, line width=0.5pt] (axis cs:{-half:.1f},-0.5) -- (axis cs:{-half:.1f},19.5) "
+                     f"(axis cs:{half:.1f},-0.5) -- (axis cs:{half:.1f},19.5);")
+    lines += ["\\end{groupplot}", "\\end{tikzpicture}"]
+    return "\n".join(lines) + "\n"
+
+
+def interp_figures(analysis):
+    """The body figure (log-mel Conformer: t-SNE over ranks, and /s/ maps) and the appendix grids."""
+    import numpy as np
+    maps = np.load(analysis / "tsne" / "phoneme_ctc_maps.npz")
+    scores = json.loads((analysis / "tsne" / "scores.json").read_text())
+    body = ["% generated by paper/make_figures.py from ANALYSIS/tsne and ANALYSIS/cam_avg{,_act}: do not edit",
+            tsne_row(maps, scores, "d1024_L4", 20, legend=True, label="t-SNE"), "\\par\\vspace{1mm}",
+            cam_row(analysis, "d1024_L4", "S", label="/s/, kHz")]
+    app_t = ["% generated by paper/make_figures.py from ANALYSIS/tsne: do not edit"]
+    for i, (enc, name) in enumerate(TSNE_MODELS):
+        app_t += [tsne_row(maps, scores, enc, 12, legend=(i == 0), label=name, xlabels=(i == 0)), "\\par\\vspace{0.5mm}"]
+    app_c = ["% generated by paper/make_figures.py from ANALYSIS/cam_avg{,_act}: do not edit"]
+    rows = [("d1024_L4", p, f"/{p.lower()}/") for p in ("S", "SH", "M", "IY")] + \
+           [("d1024_L4_patch", "S", "patch /s/"), ("vit_base_s2", "S", "ViT /s/")]
+    for i, (enc, p, lab) in enumerate(rows):
+        app_c += [cam_row(analysis, enc, p, label=lab, titles=(i == 0)), "\\par\\vspace{0.5mm}"]
+    return "\n".join(body) + "\n", "\n".join(app_t) + "\n", "\n".join(app_c) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default=str(Path.home() / "SAL_Project" / "runs"))
-    ap.add_argument("--profiles", action="store_true", help="also the cue figure (needs numpy)")
+    ap.add_argument("--profiles", action="store_true", help="also the cue, t-SNE and class-activation-map figures (needs numpy)")
     a = ap.parse_args()
     runs = Path(a.runs)
     t = tables((runs / "RESULTS_BY_TASK.md").read_text())
@@ -329,6 +470,11 @@ def main():
     (OUT / "tab_h2h.tex").write_text(h2h)
     if a.profiles:
         (OUT / "fig_cues.tex").write_text(cues_figure(runs / "ANALYSIS", act))
+        if (runs / "ANALYSIS" / "tsne" / "phoneme_ctc_maps.npz").exists():
+            body, app_t, app_c = interp_figures(runs / "ANALYSIS")
+            (OUT / "fig_interp.tex").write_text(body)
+            (OUT / "app_tsne.tex").write_text(app_t)
+            (OUT / "app_cam.tex").write_text(app_c)
     print("written:", ", ".join(sorted(p.name for p in OUT.glob("*.tex"))), "| totals:", tot)
 
 

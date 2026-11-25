@@ -49,6 +49,18 @@
   cEm/.style={color=cVI, mark=triangle*, mark size=1.5pt, line width=0.9pt, mark options={solid}},
 }
 
+% heat-map levels 1..8 (0 = white, not drawn): blues for the maps, greys for the input
+\definecolor{cb1}{RGB}{226,237,252}\definecolor{cb2}{RGB}{197,221,248}\definecolor{cb3}{RGB}{160,199,243}
+\definecolor{cb4}{RGB}{118,173,237}\definecolor{cb5}{RGB}{76,145,231}\definecolor{cb6}{RGB}{44,116,207}
+\definecolor{cb7}{RGB}{28,86,160}\definecolor{cb8}{RGB}{13,54,107}
+\colorlet{gy1}{black!11}\colorlet{gy2}{black!22}\colorlet{gy3}{black!33}\colorlet{gy4}{black!44}
+\colorlet{gy5}{black!55}\colorlet{gy6}{black!66}\colorlet{gy7}{black!77}\colorlet{gy8}{black!88}
+% manner classes in the t-SNE maps
+\definecolor{cStop}{HTML}{0072B2}\definecolor{cAffr}{HTML}{CC79A7}\definecolor{cFric}{HTML}{D55E00}
+\definecolor{cNasal}{HTML}{009E73}\definecolor{cLiq}{HTML}{E69F00}\definecolor{cGlide}{HTML}{56B4E9}
+\tikzset{mst/.style={color=cStop}, maf/.style={color=cAffr}, mfr/.style={color=cFric}, mna/.style={color=cNasal},
+  mli/.style={color=cLiq}, mgl/.style={color=cGlide}, mvo/.style={color=black!30}}
+
 \newcommand{\win}{\textcolor{cWin}{$\blacktriangle$}}
 \newcommand{\loss}{\textcolor{cLoss}{$\blacktriangledown$}}
 \newcommand{\tie}{\textcolor{black!60}{$=$}}
@@ -173,8 +185,8 @@ self-supervised base \citep{chen2023exploring}. Low-rank training from scratch, 
 base.
 
 \paragraph{Phonetic analysis and attribution.}
-Probing traces phone information through speech models \citep{belinkov2017analyzing,pasad2021layerwise}; PanPhon
-gives articulatory feature distances \citep{mortensen2016panphon}. Attribution uses Integrated Gradients
+Probing traces phone information through speech models \citep{belinkov2017analyzing,pasad2021layerwise}. Attribution
+uses Integrated Gradients
 \citep{sundararajan2017ig,sturmfels2020baselines} and class-activation maps: Grad-CAM weights each channel by its mean
 gradient \citep{selvaraju2017gradcam}, while HiResCAM and LayerCAM keep the gradient element-wise
 \citep{draelos2020hirescam,jiang2021layercam}. Acoustic phonetics says where to look: formants for vowels,
@@ -187,7 +199,7 @@ high-frequency frication for sibilants, low-frequency murmur for nasals, bursts 
 random substrates than others, at matched size, data and protocol, has not been tested. (iii) Phonetic analyses
 target pre-trained models; which distinctions need \emph{capacity} in a model trained from random weights is unknown.
 (iv) Attribution maps of models with frozen random front ends can merely echo the input; no study we know of
-controls for this. Our design addresses each gap in turn (\S\ref{sec:method}).
+controls for this.
 
 % ================================================================ 4 METHODOLOGY
 \section{Methodology}
@@ -409,6 +421,10 @@ the map inside the phone that falls in the band where acoustic phonetics places 
 2--4\,kHz for /sh zh ch jh/, below 0.5\,kHz for nasals, 1.5--3\,kHz (F2) for front and 0.25--1.2\,kHz (F1/F2) for
 back vowels.
 
+\textbf{Representations} (Study~B phonemes, seed 0): the CTC head's input averaged per phone segment (30 training and
+30 test segments per phone), mapped by t-SNE after PCA to 50 dimensions and scored by the 10-nearest-neighbour (kNN)
+accuracy of test against training segments.
+
 \textbf{Activation-only control.} Below full rank the front end is frozen, so a map could merely pass the spectrum
 through. The control drops the gradient and keeps the activation: HiResCAM with the gradient set to one, and the
 activation's magnitude over channels (the patch projections are linear, so their activations are signed), on the same
@@ -530,35 +546,40 @@ convolutions limit both models. On ViT's patch embedding the Conformer wins all 
 
 \begin{figure*}[t]
 \centering
-\input{generated/fig_cues.tex}
-\caption{What the models attend to (seed 0; up to 300 test segments per phone). (a)--(c) Log-mel Conformer: average
-frequency profile inside the phone, scaled to its maximum; shaded: cue band. (d) /s z/ cue-band enrichment of HiResCAM
-by rank (colours as in Fig.~\ref{fig:protocol}; ViT $r8$--$r64$: seed 1); dashed: activation-only control.}
-\label{fig:cues}
+\input{generated/fig_interp.tex}
+\caption{Log-mel Conformer from head only to full rank (seed 0). Top: t-SNE of the test phone segments (20 per
+phone) coloured by manner, with the 10-NN accuracy of the representation itself. Bottom: average maps of /s/ over the
+test sample ($\pm150$\,ms around the segment's centre; dashed: mean segment): the input, Grad-CAM, HiResCAM
+(head only to full rank), and the activation of the frozen front end alone; each map scaled to its maximum. All
+models, phones and the frequency profiles: Appendix~\ref{app:interp}.}
+\label{fig:interp}
 \end{figure*}
+
+\textbf{Representations organise by manner first and by phone only at full rank} (Fig.~\ref{fig:interp}, top). The
+head-only Conformer's segments barely group (kNN .20). From $r=8$ on they arrange by manner: vowels, fricatives,
+nasals and stops occupy separate regions, with the phones of a class intermixed (kNN .54 at $r=8$, .68 at $r=256$); only
+full rank forms phone clusters (.90). Every architecture shows the same progression at lower levels (full rank:
+baselines .74--.84, Conformers .89--.90), and HuBERT stays at .20--.25 under LoRA (Appendix, Fig.~\ref{fig:app-tsne}).
 
 Classic Grad-CAM fails for frame-level CTC targets: with one weight per channel averaged over the utterance, only
 2--4\% of its map falls inside the phone ($\pm20$\,ms), for every model and capacity. HiResCAM localises: 34\% of the
 log-mel Conformer's head-only map falls inside the phone (patch 28\%, ViT 45\%), and 17--26\% at full rank.
 
-\textbf{The maps sit on the textbook cues, and the frozen front end does not explain it} (Fig.~\ref{fig:cues}). For /s
-z/, the log-mel Conformer's head-only HiResCAM puts 5.05 times the usual share of its map at 4--8\,kHz, and for nasals
+\textbf{The maps sit on the textbook cues, and the frozen front end does not explain it} (Fig.~\ref{fig:interp}). For /s z/, the log-mel Conformer's head-only HiResCAM puts 5.05 times the usual share of its map at 4--8\,kHz, and for nasals
 2.05 times below 0.5\,kHz; the frozen front end's activation alone gives 1.75 and 1.17. The random convolutions pass
 some of the spectrum through, but the gradient multiplies the cue-band preference two- to threefold, for the patch
 Conformer (4.23 vs.\ 1.59) and ViT (3.90 vs.\ 1.39) as well. The activation is also flat in time (2--3\% inside the
-phone, against 28--45\%). Per phone, 85\% of the head-only profile of /s/ lies at 4--8\,kHz against 45\% of the
-activation's (25\% of the bins); 63\% vs.\ 29\% of /sh/ lies at 2--4\,kHz, where the activation even peaks in the
-wrong band (5.9\,kHz); and 59\% vs.\ 25\% of /m/ below 0.5\,kHz. The front vowel /iy/ is the exception: its head-only
-map peaks at F1 (0.34\,kHz), and only full rank moves to the F2 region (2.9\,kHz). Enrichment is highest at head only,
-roughly flat across ranks and lowest at full rank (log-mel /s z/: 5.05, 3.65--4.13, 2.80). The log-mel front end passes
-the most spectrum through, so part of its /s z/ lead may be transparency; its lead for /sh/-type sounds and nasals goes
-beyond it (2.72 vs.\ 1.86 and 1.56; 2.05 vs.\ 1.82 and 1.20).
+phone, against 28--45\%; Fig.~\ref{fig:interp}, bottom). Per phone, 85\% of the head-only profile of /s/ lies at
+4--8\,kHz against 45\% of the activation's, and 59\% vs.\ 25\% of /m/ below 0.5\,kHz; the front vowel /iy/ is the
+exception, its head-only map peaking at F1 (Appendix, Fig.~\ref{fig:cues}). Enrichment is highest at head only,
+roughly flat across ranks and lowest at full rank (log-mel /s z/: 5.05, 3.65--4.13, 2.80). Part of the log-mel Conformer's /s z/ lead may be its
+front end's transparency; its /sh/ and nasal leads exceed it (2.72 vs.\ 1.86 and 1.56; 2.05 vs.\ 1.82 and 1.20).
 
 % ================================================================ 6 CONCLUSION
 \section{Conclusion}
 \label{sec:conclusion}
 
-We asked how much of a speech encoder must learn. We answer the five research questions in turn.
+We answer the five research questions in turn.
 
 \textbf{RQ1, redundancy threshold: H1 is supported, with a large margin.} Training 0.26\% of the encoder recovers
 85.5\% of full-rank phoneme macro-F1, and 8.2\% recovers 92\% (\S\ref{sec:res-capacity}, Fig.~\ref{fig:studya});
@@ -572,29 +593,22 @@ more rank-hungry than vowels, and vowels remain hardest at every rank (\S\ref{se
 
 \textbf{RQ3, task dependence: H3 is supported.} At $r=8$, speaker identity, emotion and keywords reach 92--96\% of
 full rank in both studies, while phoneme categorisation reaches 85\% (segments) or 71\% (CTC) and keeps gaining up to
-full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}). The speaker ceiling is a session shift, not a
-capacity limit.
+full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}).
 
 \textbf{RQ4, architecture dependence: H4 is largely supported.} With matched size, data, budget and protocol, and with
 baselines training 2.25 times the adapter parameters, the Conformer wins 53 and 55 of 60 pre-specified comparisons and
 loses only speaker identification to MelHuBERT (Table~\ref{tab:planned}). The head-to-heads show that the advantage
 belongs to the Conformer blocks (Table~\ref{tab:h2h}), and neither main Conformer ever stalled. Redundancy is not a
 property of parameter count alone: a shallow, wide, convolution-augmented random encoder is a far better substrate
-for low-rank training than deep 12-layer Transformers on random waveform, frame or patch features.
+for low-rank training than deep 12-layer Transformers on random waveform, frame or patch features; low-rank
+attention updates organise it by manner, while full rank, which also trains the 84\% of weights outside attention,
+forms phone clusters.
 
 \textbf{RQ5, input evidence: H5 is supported.} Low-capacity HiResCAM maps concentrate in each phone group's cue band at
 two to three times the enrichment of the frozen front end's activation, and they localise in time where the activation
-does not (Fig.~\ref{fig:cues}); front vowels are the exception, leaning on F1 at low capacity. Grad-CAM's channel
-averaging makes it unsuitable for frame-level CTC targets.
+does not (Fig.~\ref{fig:interp}); front vowels are the exception, leaning on F1 at low capacity.
 
-\paragraph{Why a frozen random encoder works.} A shallow, wide random Conformer is a reasonable feature map but a poor
-organiser, with frames over-smoothed in time. A low-rank change to attention undoes the smoothing and orders the
-representation by manner; full rank also trains the feed-forward and convolution weights (84\% of the parameters) and
-buys place. Adapters on the feed-forward layers would tell whether the remaining gap is about the number or the
-location of trainable parameters.
-
-Together, the results say that mapping speech onto phonetic categories needs few trainable parameters, but it needs
-them on top of the right random substrate.
+Phonetic categorisation needs few trainable parameters, but the right random substrate.
 
 % ================================================================ LIMITATIONS
 \section*{Limitations}
@@ -623,5 +637,42 @@ retain. Random-weight training reduces pre-training compute but not the compute 
 shared university GPUs.
 
 \bibliography{references}
+
+\appendix
+\begin{figure*}[t]
+\centering
+\input{generated/app_tsne.tex}
+\caption{t-SNE of the test phone segments of every architecture from head only (left) to full rank (right), coloured
+by manner; 10-NN accuracy of each representation above its map.}
+\label{fig:app-tsne}
+\end{figure*}
+\section{Interpretability: all models and phones}
+\label{app:interp}
+
+Fig.~\ref{fig:app-tsne} repeats the t-SNE of Fig.~\ref{fig:interp} for every architecture (12 test segments per phone),
+and Fig.~\ref{fig:app-cam} the average maps for more phones and for the patch Conformer and ViT-20ms;
+Fig.~\ref{fig:cues} gives the frequency profiles and the /s z/ cue-band enrichment by rank. MelHuBERT's $r64$ seed-0
+checkpoint is one of the stalled runs (\S\ref{sec:stats}); ViT-20ms $r8$--$r64$ are seed 1.
+
+\clearpage
+
+\begin{figure*}[t]
+\centering
+\input{generated/app_cam.tex}
+\caption{Average maps over the test sample ($\pm150$\,ms; dashed: mean segment), each scaled to its maximum: the input,
+Grad-CAM (head only), HiResCAM from head only to full rank, and the activation of the frozen front end. Rows: phones of
+the log-mel Conformer, then /s/ for the patch Conformer and ViT-20ms. HiResCAM columns are labelled by rank.}
+\label{fig:app-cam}
+\end{figure*}
+\clearpage
+
+\begin{figure*}[t]
+\centering
+\input{generated/fig_cues.tex}
+\caption{(a)--(c) Log-mel Conformer: average frequency profile inside the phone, each curve scaled to its maximum;
+shaded: cue band. (d) /s z/ cue-band enrichment of HiResCAM by rank (colours as in Fig.~\ref{fig:protocol}; ViT
+$r8$--$r64$: seed 1); dashed: activation-only control; grey: no preference.}
+\label{fig:cues}
+\end{figure*}
 
 \end{document}
