@@ -99,7 +99,7 @@ phoneme macro-F1 (.806 vs.\ .943), and 8.2\% recovers 92\% (.867); utterance-lev
 with 390 times fewer trainable encoder parameters. Rank buys manner first, then place, while the frozen encoder already
 preserves voicing. The Conformer wins all 45 planned comparisons with either front end, with no significant loss;
 tested rank by rank, its only non-wins are ties with TERA, within 0.6 accuracy points. It keeps its advantage on the
-baselines' front ends, and its low-capacity attributions fall on the textbook cue bands at two to three times the
+baselines' front ends, and its low-capacity attributions fall on the textbook cue bands at 1.3--2.8 times the
 strength of the frozen front end's imprint. A speech encoder is heavily overparameterized for phonetic
 categorisation, but only the right random substrate lets a small trainable subspace exploit it.
 \end{abstract}
@@ -127,11 +127,11 @@ unexplored.
 
 We take that extreme case literally: a 102M-parameter Conformer \citep{gulati2020conformer} is initialised at random
 and frozen ($\Wz$), and per task only LoRA adapters on its attention projections and a small head are trained. Ranks 8
-to 256 sweep the trainable share of the encoder from 0.26\% to 8.2\%, between a \emph{head-only} probe and
+to 256 sweep the trainable share from 0.26\% to 8.2\%, between a \emph{head-only} probe and
 \emph{full-rank} training of the same $\Wz$; the share at which a task saturates measures how overparameterized the
 encoder is for it. Study~A measures this and the phonetic structure of what is learned. Study~B runs three
-parameter-matched architectures through the same axis under each baseline's own
-protocol, adds head-to-heads in which our Conformer reads the baseline's input system, and tests what low-capacity
+parameter-matched architectures through the axis under each baseline's own
+protocol, adds head-to-heads where our Conformer reads the baseline's input system, and tests what low-capacity
 models attend to, with an activation-only control.
 
 \paragraph{Contributions.}
@@ -140,8 +140,7 @@ models attend to, with an activation-only control.
 adapters, place with capacity (\S\ref{sec:res-phonetic}). (3) A parameter-, data- and protocol-matched comparison of
 five architectures along the whole capacity axis with three seeds and pre-specified, Holm-corrected tests, plus
 head-to-heads that separate the sequence model from the input system (\S\ref{sec:res-protocol}). (4) Evidence that
-low-capacity attributions sit on established acoustic cues beyond what the frozen front end passes through
-(\S\ref{sec:res-cues}).
+low-capacity attributions sit on acoustic cues beyond the frozen front end's imprint (\S\ref{sec:res-cues}).
 
 % ================================================================ 2 HYPOTHESES AND RESEARCH QUESTIONS
 \section{Hypotheses and Research Questions}
@@ -151,9 +150,9 @@ RQ1--RQ3 come from the project proposal; RQ4--RQ5 put the phonetic result in con
 
 \begin{description}\setlength{\itemsep}{1pt}
 \item[RQ1 Redundancy threshold.] How overparameterized is a frozen random encoder for phoneme recognition: how much
-of it must be trained, and how does performance scale with LoRA rank between head-only and full-rank training?
-\emph{H1: adapters training at most 8.2\% of the encoder recover at least 80\% of full-rank phoneme macro-F1} (the
-proposal expected 80\% from 20\%).
+of it must be trained, and how does performance scale with LoRA rank?
+\emph{H1: adapters training at most 8.2\% of the encoder recover at least 80\% of full-rank phoneme macro-F1} (proposed:
+80\% from 20\%).
 \item[RQ2 Phonetic properties and classes.] Which articulatory properties (manner, place, voicing) does a
 low-capacity model capture, and do phone classes differ in the capacity they need?
 \emph{H2: manner and voicing are captured at low rank and place needs capacity; spectrally steady classes (vowels,
@@ -183,7 +182,7 @@ Untrained networks contain strong subnetworks \citep{ramanujan2020hidden}, train
 \citep{frankle2021batchnorm}, and serve as fixed features in reservoir computing, extreme learning machines and
 random-feature methods \citep{jaeger2001echo,huang2006elm,rahimi2007random,saxe2011random}, also for audio
 \citep{pons2019randomly}. Our head-only probe is this random-feature limit; the adapters measure how far beyond it, in
-a low-rank neighbourhood of the random initialisation \citep{chizat2019lazy}, a task must move the network.
+a low-rank neighbourhood of the initialisation \citep{chizat2019lazy}, a task moves the network.
 
 \paragraph{Low-rank and parameter-efficient training.}
 LoRA adds a trainable low-rank update to frozen weights \citep{hu2022lora}; rsLoRA rescales it so that high ranks
@@ -192,19 +191,19 @@ speech, adapters and LoRA assume a pre-trained base \citep{chen2023exploring}; l
 \citep{lialin2024relora,zhao2024galore} targets language-model pre-training efficiency, not a fixed random base.
 
 \paragraph{Phonetic analysis and attribution.}
-Probing traces phone information through speech models \citep{belinkov2017analyzing,pasad2021layerwise}.
+Probing traces phones through speech models \citep{belinkov2017analyzing,pasad2021layerwise}.
 Attribution uses Integrated Gradients \citep{sundararajan2017ig,sturmfels2020baselines} and class-activation maps:
-Grad-CAM weights each channel by its mean gradient \citep{selvaraju2017gradcam}; HiResCAM and LayerCAM keep the
-gradient element-wise \citep{draelos2020hirescam,jiang2021layercam}. Acoustic phonetics says where to look: formants
+Grad-CAM weights each channel by its mean gradient \citep{selvaraju2017gradcam}; HiResCAM and LayerCAM keep it
+element-wise \citep{draelos2020hirescam,jiang2021layercam}. Acoustic phonetics says where to look: formants
 for vowels, frication for sibilants, murmur for nasals, bursts for stops \citep{stevens1998acoustic}.
 
 \paragraph{Gap.}
 (i) Intrinsic-dimension and LoRA results start from \emph{pre-trained} bases; how overparameterized a
-\emph{never-trained} speech encoder is for a task, i.e.\ how far a low-rank update takes it, against head-only and full-rank training of the same weights, is open.
-(ii) Random-feature audio studies train only a readout of one architecture; whether some architectures are better
+\emph{never-trained} speech encoder is for a task, i.e.\ how far a low-rank update takes it, against head-only and full training of the same weights, is open.
+(ii) Random-feature audio studies train only a readout of one architecture; whether some are better
 random substrates at matched size, data and protocol is untested. (iii) Phonetic analyses target pre-trained models;
-which distinctions need \emph{capacity} from random weights is unknown. (iv) Attribution maps of models with frozen
-random front ends may merely echo the input; we know of no control for this.
+which distinctions need \emph{capacity} from random weights is unknown. (iv) Maps over frozen
+random front ends may merely echo the input; we know of no such control.
 
 % ================================================================ 4 METHODOLOGY
 \section{Methodology}
@@ -381,10 +380,10 @@ protocol (Table~\ref{tab:tasks}): SUPERB phoneme recognition \citep{yang2021supe
 (weighted layer sum, linear CTC layer \citep{graves2006ctc}, greedy decoding, phone error rate, PER); CPC's split
 for speaker identification \citep{oord2018cpc}, scored on 1.28\,s windows and whole utterances; the random CREMA-D
 split of a ViT trained from scratch \citep{ristea2022septr}; and Speech Commands v2 for keywords. Emotion and keywords
-pool mean and standard deviation into an MLP (ViT: CLS token, linear layer); for speaker identification the
+pool mean and s.d.\ into an MLP (ViT: CLS token, linear layer); for speaker identification the
 baselines use CPC's linear head and the Conformers the Study~A head. TERA \citep{liu2021tera} runs on stacked
 20\,ms frames and ViT \citep{dosovitskiy2021vit,gong2021ast} on 20\,ms steps for CTC. LoRA sits on $q,k,v,o$ of
-every layer, so at equal rank the 12-layer baselines train 2.25 times the Conformer's adapter parameters.
+every layer, so at equal rank the 12-layer baselines train 2.25 times the Conformer's adapters.
 
 The \textbf{head-to-heads} (Fig.~\ref{fig:design}b) keep a baseline's input system and task head and replace only its
 sequence model with our four Conformer blocks: HuBERT's seven waveform convolutions (also with LoRA on the
@@ -398,6 +397,8 @@ step budgets above for phonemes and emotion and 10k for speaker and keywords, ea
 per cell, each with its own $\Wz$: 576 parameter-matched and 108 head-to-head runs on 12\,GB GPUs. A run
 \emph{stalls} when it ends more than .10 worse than its cell's best seed with a final training loss more than 0.5
 above that seed's; each of the 15 stalled runs was replaced by a fresh seed (all recovered within three tries).
+Leaving stalled runs and replacements out changes none of the 362 verdicts (planned, per-rank, head-to-head); keeping the stalled runs
+instead turns 22 wins (6 of 90 planned) into ties, by inflating baseline variance, and none into losses.
 
 The analysis plan was fixed before seeds 1--2 were run. Per task and Conformer, each of the three baselines is
 compared at head only and full rank by Welch's $t$-test over seeds \citep{welch1947}, and over the LoRA block by the
@@ -412,8 +413,7 @@ and every rank is also tested on its own against the block's pooled within-cell 
 against chance (each phone's errors spread over the other phones in proportion to how often the model predicts them),
 and the PanPhon distance of errors \citep{mortensen2016panphon}.
 
-\textbf{Average class-activation maps} (Study~B phonemes, seed-0 models): for up to 300 test segments per phoneme
-(11,245 in all), we force-align the reference with the CTC output, take the phone's logit where it is emitted, and
+\textbf{Average class-activation maps} (Study~B phonemes, every seed): for up to 300 test segments per phoneme, we force-align the reference with the CTC output, take the phone's logit where it is emitted, and
 compute Grad-CAM \citep{selvaraju2017gradcam} and HiResCAM \citep{draelos2020hirescam} at the front end's output,
 mapped back to 10\,ms frames and mel bins, normalised over the utterance and averaged per phoneme. Two numbers
 summarise a map: its \emph{share inside the segment} ($\pm20$\,ms), and its \emph{cue-band enrichment}: the share of
@@ -422,9 +422,10 @@ the map inside the phone that falls in the band where acoustic phonetics places 
 2--4\,kHz for /sh zh ch jh/, below 0.5\,kHz for nasals, 1.5--3\,kHz (F2) for front and 0.25--1.2\,kHz (F1/F2) for
 back vowels.
 
-\textbf{Representations} (Study~B phonemes, seed 0): the CTC head's input averaged per phone segment (30 training and
+\textbf{Representations} (Study~B phonemes, every seed): the CTC head's input averaged per phone segment (30 training and
 30 test segments per phone), mapped by t-SNE after PCA to 50 dimensions and scored by the 10-nearest-neighbour (kNN)
-accuracy of test against training segments.
+accuracy of test against training segments. Numbers are means over a cell's seeds (ViT $r8$, $r32$, $r64$: two, seed-0 checkpoints lost); figures
+show seed~0 (else seed~1).
 
 \textbf{Activation-only control.} Below full rank the front end is frozen, so a map could merely pass the spectrum
 through. The control drops the gradient and keeps the activation: HiResCAM with the gradient set to one, and the
@@ -455,7 +456,7 @@ alone undo the random encoder's temporal smoothing (block-4 frame cosine .91 $\t
 
 The utterance-level tasks saturate at the smallest rank: speaker identification in a new session reaches 94.5\% of
 full rank at $r=8$ (patch 96.1\%) and matches it at $r=256$, and emotion stays at 90--97\%. The speaker ceiling of
-about .8 is a session shift in the long-term spectrum: an oracle swap to the speaker's training-session spectrum lifts
+about .8 is a session shift in the long-term spectrum: an oracle swap to the training-session spectrum lifts
 $r=256$ and full rank from .82 to .93--.96, and five enrolment utterances lift every model to .98--1.0.
 
 \subsection{What rank buys phonetically}
@@ -475,9 +476,9 @@ $r=8$ on, 62\% of errors keep it, against 23\% by chance. \textbf{Capacity buys 
 .38 ($r=8$) to .45 ($r=256$) and .53 (full rank), while voicing falls to chance (.54) as the remaining confusions become
 voicing pairs (/d/--/t/, /z/--/s/) and reduced vowels. Errors stay articulatorily close at every capacity (PanPhon
 distance .14--.15 against .24), and the feature error per token falls from .062 (head only) to .028 ($r=8$) and .009
-(full rank). By manner class, the share of full-rank F1 reached at $r=8$ and $r=256$ is 83$\to$91\% for stops and
+(full rank). Per manner class, the share of full-rank F1 at $r=8$ and $r=256$ is 83$\to$91\% for stops and
 affricates, 84$\to$91\% for vowels, 84$\to$93\% for nasals, 87$\to$94\% for fricatives and 91$\to$95\% for liquids:
-vowels have the lowest F1 at every rank, and stops are no more rank-hungry than vowels.
+vowels stay lowest in F1, and stops are no more rank-hungry than vowels.
 
 \subsection{Parameter-matched comparison}
 \label{sec:res-protocol}
@@ -533,8 +534,8 @@ head (3 seeds; same tests as Table~\ref{tab:planned}).}
 
 \textbf{The advantage comes from the sequence model, not only the input system} (Table~\ref{tab:h2h}). On HuBERT's
 waveform convolutions our Conformer blocks lower PER across the LoRA block by .283 ($r=256$: .573 vs.\ .883), and by
-.165 when the convolutions also get LoRA (.257 vs.\ .455); head only and full rank tie, as the frozen random
-convolutions limit both models. On ViT's patch embedding the Conformer wins all six emotion and keyword comparisons.
+.165 when the convolutions also get LoRA (.257 vs.\ .455); head only and full rank tie, the frozen
+convolutions limiting both. On ViT's patch embedding the Conformer wins all six emotion and keyword comparisons.
 
 \subsection{What the low-capacity models attend to}
 \label{sec:res-cues}
@@ -543,7 +544,7 @@ convolutions limit both models. On ViT's patch embedding the Conformer wins all 
 \centering
 \input{generated/fig_cues.tex}
 \caption{(a)--(c) Log-mel Conformer: average frequency profile inside the phone, each curve scaled to its maximum;
-shaded: cue band. (d) /s z/ enrichment by rank (colours as in Fig.~\ref{fig:protocol}; ViT $r8$--$r64$: seed 1);
+shaded: cue band; seed 0. (d) /s z/ enrichment by rank (mean $\pm$ s.d. over seeds; colours as in Fig.~\ref{fig:protocol});
 dashed: activation-only control; grey: no preference.}
 \label{fig:cues}
 \end{figure}
@@ -583,24 +584,26 @@ dashed: activation-only control; grey: no preference.}
 
 
 \textbf{The maps sit on the textbook cues, and the frozen front end does not explain it} (Fig.~\ref{fig:cues}). For
-/s z/, the log-mel Conformer's head-only HiResCAM puts 5.05 times the usual share of its map at 4--8\,kHz, and for
-nasals 2.05 times below 0.5\,kHz; the frozen front end's activation alone gives 1.75 and 1.17. The random
-convolutions pass some of the spectrum through, but the gradient multiplies the cue-band preference two- to
-threefold, for the patch Conformer (4.23 vs.\ 1.59) and ViT (3.90 vs.\ 1.39) as well. The activation is also flat in
-time (2--3\% inside the phone, against 28--45\%). Per phone, 85\% of the head-only profile of /s/ lies at 4--8\,kHz
-against 45\% of the activation's, and 59\% vs.\ 25\% of /m/ below 0.5\,kHz; the front vowel /iy/ is the exception,
-its head-only map peaking at F1. Enrichment is highest at head only, roughly flat across ranks and lowest at full
-rank (log-mel /s z/: 5.05, 3.65--4.13, 2.80).
+/s z/, the log-mel Conformer's head-only HiResCAM puts $4.96\pm.12$ times the usual share of its map at 4--8\,kHz,
+and for nasals $2.09\pm.04$ times below 0.5\,kHz; the frozen front end's activation alone gives 1.76 and 1.17
+(s.d.\ $\le.01$). The random convolutions pass some of the spectrum through, but the gradient multiplies the preference 1.3- to
+2.8-fold in every group and model (/s z/: 2.5--2.8; patch $3.99\pm.21$ vs.\ 1.59, ViT $3.95\pm.06$ vs.\ 1.39). The
+activation is also flat in time (3\% inside the phone, against 28--44\%). Per phone, 85\% of the head-only profile
+of /s/ lies at 4--8\,kHz against 45\% of the activation's, and 61\% vs.\ 25\% of /m/ below 0.5\,kHz; /iy/ is the exception,
+its head-only map peaking at F1. Enrichment falls with capacity (log-mel /s z/: 4.96 at head
+only, 4.06 to 3.62 under LoRA, 2.76 at full rank).
 
 \textbf{Representations organise by manner first and by phone only at full rank} (Fig.~\ref{fig:tsne}). The
-head-only Conformer's segments barely group (kNN .20). From $r=8$ on they arrange by manner: vowels, fricatives,
-nasals and stops occupy separate regions, with the phones of a class intermixed (kNN .54 at $r=8$, .68 at $r=256$); only
+head-only Conformer's segments barely group (kNN .21). From $r=8$ on they arrange by manner: vowels, fricatives,
+nasals and stops occupy separate regions, with the phones of a class intermixed (kNN .55 at $r=8$, .68 at $r=256$; s.d.\ $\le.01$); only
 full rank forms phone clusters (.90). Every architecture shows the same progression at lower levels (full rank:
-baselines .74--.84, Conformers .89--.90), and HuBERT stays at .20--.25 under LoRA.
+baselines .75--.84, Conformers .89--.90). HuBERT's LoRA runs stay at .20--.25, or fall to head-only level
+(.06--.08) in the 7 of 18 whose test loss diverged.
 
 \textbf{HiResCAM localises the phone in every model} (Figs.~\ref{fig:cam-lm}--\ref{fig:cam-vit}): 34\% of the log-mel
-Conformer's head-only map falls inside the phone ($\pm20$\,ms), 28\% of the patch Conformer's and 45\% of ViT's, and
-17--26\% at full rank.
+Conformer's head-only map falls inside the phone ($\pm20$\,ms), 28\% of the patch Conformer's and 44\% of ViT's
+(s.d.\ $\le1$ point), and
+17--25\% at full rank.
 
 % ================================================================ 6 CONCLUSION
 \section{Conclusion}
@@ -612,24 +615,23 @@ the proposal expected 80\% from 20\%. The encoder is thus overparameterized abou
 returns diminish with each doubling of the rank, as a low intrinsic dimension predicts.
 
 \textbf{RQ2, phonetic properties: H2 is supported for properties, not for classes.} Voicing comes free with the random
-encoder, manner arrives with the first adapters and place grows with capacity (Fig.~\ref{fig:errors}), and errors stay
-articulatorily close. Phone classes, however, gain at similar rates (83--91\% of full rank at $r=8$): stops are not
-more rank-hungry than vowels, and vowels remain hardest at every rank (\S\ref{sec:res-phonetic}).
+encoder, manner with the first adapters, place with capacity (Fig.~\ref{fig:errors}), and errors stay
+articulatorily close. Phone classes, however, gain at similar rates (83--91\% of full rank at $r=8$): stops are no
+more rank-hungry than vowels, which stay hardest at every rank.
 
 \textbf{RQ3, task dependence: H3 is supported.} At $r=8$, speaker identity, emotion and keywords reach 92--96\% of
-full rank in both studies, while phoneme categorisation reaches 85\% (segments) or 71\% (CTC) and keeps gaining up to
-full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}).
+full rank in both studies, while phonemes reach 85\% (segments) or 71\% (CTC) and gain up to full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}).
 
 \textbf{RQ4, architecture dependence: H4 is supported.} With matched size, data, budget and protocol, and with
-baselines training 2.25 times the adapter parameters, the Conformer wins all 45 pre-specified comparisons with
+baselines training 2.25 times the adapters, the Conformer wins all 45 pre-specified comparisons with
 either front end, without a significant loss (Table~\ref{tab:planned}). The head-to-heads show that the advantage
 belongs to the Conformer blocks (Table~\ref{tab:h2h}), and neither main Conformer ever stalled. Usable overparameterization is
 not a property of parameter count alone: a shallow, wide, convolution-augmented random encoder is a far better substrate
-for low-rank training than deep 12-layer Transformers on random waveform, frame or patch features.
+for low-rank training than deep 12-layer Transformers on waveform, frame or patch input.
 
 \textbf{RQ5, input evidence: H5 is supported.} Low-capacity HiResCAM maps concentrate in each phone group's cue band at
-two to three times the enrichment of the frozen front end's activation, and they localise in time where the activation
-does not (Figs.~\ref{fig:cues} and \ref{fig:cam-lm}--\ref{fig:cam-vit}); front vowels are the exception, leaning on F1 at low capacity.
+1.3--2.8 times the enrichment of the frozen front end's activation (/s z/: 2.5--2.8) in every seed, and they localise in time where the activation
+does not (Figs.~\ref{fig:cues} and \ref{fig:cam-lm}--\ref{fig:cam-vit}); /iy/ is the exception, leaning on F1.
 
 Speech encoders are heavily overparameterized for phonetic categorisation, given the right random substrate.
 
@@ -647,10 +649,11 @@ the waveform models; at full rank on keywords the Conformers had 240\,s against 
 most of all at full rank. The head-to-heads remove the input and head asymmetries, but their
 Conformer side was trained with the two auxiliary losses, which changed Study~A results by at most .007 on phonemes.
 \textbf{Statistics.} Three seeds per cell detect large effects only; 15 stalled runs were replaced on fresh seeds by a
-fixed rule, which could hide instability in the baselines and the head-to-head Conformers (we report stall rates).
+fixed rule, which could hide instability in the baselines and the head-to-head Conformers (we report stall rates;
+keeping them would turn 6 planned wins into ties).
 \textbf{Scope.} English read and acted speech, one encoder size, one adapter placement; the emotion protocol shares
-actors between splits, as the published baseline did. \textbf{Attribution.} Maps come from seed-0 models (seed 1 for
-three ViT ranks), from the front end's output only, and from up to 300 segments per phoneme.
+actors between splits, as the published baseline did. \textbf{Attribution.} The maps shown come from one seed (the numbers
+from all), from the front end's output only, and from up to 300 segments per phoneme.
 
 \section*{Ethics Statement}
 
