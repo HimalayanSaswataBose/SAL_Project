@@ -507,17 +507,17 @@ identification on whole utterances as well, each Conformer wins all 45 tests.}
 reaches PER .344 at $r=8$ and .228 at $r=256$, against .418 and .321 for the best baseline (ViT), .831 and .491 for TERA-20ms and .918 and .883 for HuBERT, whose random waveform convolutions lose most phone
 information. Even the head-only Conformer (.624) beats every baseline's head-only probe (best: ViT, .704), and
 the order holds at full rank (.076 vs.\ .126--.181). For reference, HuBERT Base \emph{pre-trained} on the same 100\,h
-and frozen reaches 13.89 \citep{maekaku2024hubertopic}; our $r=256$ model, trained on the labelled data alone, 22.8.
+and frozen reaches 13.89 \citep{maekaku2024hubertopic}; our $r=256$ model, trained on the labels alone, 22.8.
 
 \textbf{Across tasks, the Conformer wins all 45 planned comparisons with either front end} (Table~\ref{tab:planned}),
 with no significant loss. Testing each rank on its own gives 85 wins and 5 ties of 90 (log-mel) and 86 wins and 4 ties
 (patch); every tie is against TERA-20ms, on keywords at $r=16$ and $r\geq64$ and on speaker identification at $r=256$,
 within 0.6 accuracy points.
 
-Task dependence holds here too: at $r=8$ the log-mel Conformer reaches 92\% of its full-rank accuracy on speaker
-identification, 93\% on emotion and 94\% on keywords, but 71\% on phonemes ($1-\text{PER}$). On emotion every
-baseline is worse at full rank than with adapters (HuBERT .407$\to$.392, TERA .483$\to$.400, ViT .510$\to$.457),
-while the Conformers gain (.600$\to$.648).
+Task dependence holds here too: at $r=8$ the log-mel Conformer reaches 92--94\% of full-rank accuracy on speaker
+identification, emotion and keywords, but 71\% on phonemes ($1-\text{PER}$). On emotion every
+baseline is worse at full rank than with adapters (HuBERT .407$\to$.392, TERA .483$\to$.400, ViT .510$\to$.457);
+the Conformers gain (.600$\to$.648) only with their pitch channels (without: .639$\to$.630; patch .618$\to$.594).
 
 \textbf{Training stability differs by architecture.} Neither main Conformer stalled in 96 runs; HuBERT and TERA-20ms
 stalled once each in 97, ViT-20ms on phonemes 5 times in 29 (17\%), and the Conformer on HuBERT's
@@ -642,7 +642,9 @@ Speech encoders are heavily overparameterized for phonetic categorisation, given
 recipe (one learning rate, no per-model tuning); pre-trained encoders remain far stronger, and our conclusions concern
 redundancy, not state-of-the-art accuracy. \textbf{Protocol asymmetries.} In the parameter-matched comparison only the
 Conformers receive pitch channels for emotion and an angular-margin MLP head for speaker identification (the
-baselines use CPC's linear head), and ViT keeps its CLS token with a linear head. For GPU-memory reasons, batches
+baselines use CPC's linear head), and ViT keeps its CLS token with a linear head. Without pitch channels (48
+follow-up runs), the log-mel Conformer's three head-only emotion wins become ties ($-$.014 to +.022); its other emotion
+wins stand, with wider LoRA margins, and the patch Conformer keeps all nine. For GPU-memory reasons, batches
 differ: phoneme batches held 240\,s of audio for the log-mel models below full rank and for the Conformers at full
 rank, against 160\,s for TERA (all modes) and for ViT at full rank, and 60\,s (40\,s at full rank) for
 the waveform models; at full rank on keywords the Conformers had 240\,s against 128\,s. This favours the Conformers,
