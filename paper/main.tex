@@ -647,8 +647,9 @@ follow-up runs), the log-mel Conformer's three head-only emotion wins become tie
 wins stand, with wider LoRA margins, and the patch Conformer keeps all nine. For GPU-memory reasons, batches
 differ: phoneme batches held 240\,s of audio for the log-mel models below full rank and for the Conformers at full
 rank, against 160\,s for TERA (all modes) and for ViT at full rank, and 60\,s (40\,s at full rank) for
-the waveform models; at full rank on keywords the Conformers had 240\,s against 128\,s. This favours the Conformers,
-most of all at full rank. The head-to-heads remove the input and head asymmetries, but their
+the waveform models; at full rank on keywords the Conformers had 240\,s against 128\,s. At the baselines' batch (12
+follow-up runs) the Conformers' full-rank PER rises by .004 (.080; patch .086) and keyword accuracy falls by at most
+.006, and every win stands. The head-to-heads remove the input and head asymmetries, but their
 Conformer side was trained with the two auxiliary losses, which changed Study~A results by at most .007 on phonemes.
 \textbf{Statistics.} Three seeds per cell detect large effects only; 14 stalled runs were replaced on fresh seeds by a
 fixed rule, which could hide instability in the baselines and the head-to-head Conformers (we report stall rates;
