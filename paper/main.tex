@@ -644,7 +644,9 @@ redundancy, not state-of-the-art accuracy. \textbf{Protocol asymmetries.} In the
 Conformers receive pitch channels for emotion and an angular-margin MLP head for speaker identification (the
 baselines use CPC's linear head), and ViT keeps its CLS token with a linear head. Without pitch channels (48
 follow-up runs), the log-mel Conformer's three head-only emotion wins become ties ($-$.014 to +.022); its other emotion
-wins stand, with wider LoRA margins, and the patch Conformer keeps all nine. For GPU-memory reasons, batches
+wins stand, with wider LoRA margins, and the patch Conformer keeps all nine. With the baselines' linear head (48 runs)
+the Conformers identify speakers better at every capacity (log-mel $r=8$: .942 vs.\ .912), and their speaker tie
+with TERA-20ms becomes a win. For GPU-memory reasons, batches
 differ: phoneme batches held 240\,s of audio for the log-mel models below full rank and for the Conformers at full
 rank, against 160\,s for TERA (all modes) and for ViT at full rank, and 60\,s (40\,s at full rank) for
 the waveform models; at full rank on keywords the Conformers had 240\,s against 128\,s. At the baselines' batch (12
