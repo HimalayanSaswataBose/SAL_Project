@@ -99,7 +99,18 @@ TASKS = {  # name -> (module, extra train.py flags, run group)
     "emotion_random:pitch": ("tasks.emotion_random.train", ["--use-pitch"], "emotion_random"),  # our Conformer
     "kws": ("tasks.kws.train", [], "kws"),
     "phone_cpc": ("tasks.phone_cpc.train", [], "phone_cpc"),  # CPC's frame-level phone classification (2026-11-04)
+    # 2026-12-01, the user ("Run ... 2, 1, 3, 8"): follow-ups that remove the parameter-matched comparison's protocol
+    # asymmetries, and extra seeds for its ties. Each writes to its own run group, so the pre-registered tables
+    # (runs/<task>) stay as run; run names keep the usual form.
+    "emotion_random:nopitch": ("tasks.emotion_random.train", [], "emotion_random_nopitch"),  # Conformer, no pitch
+    "phoneme_ctc:bm": ("tasks.phoneme_ctc.train", [], "phoneme_ctc_bm"),  # full rank at the baselines' batch
+    "kws:bm": ("tasks.kws.train", [], "kws_bm"),                          # full rank at the baselines' batch
+    "speaker_cpc:linear": ("tasks.speaker_cpc.train", ["--linear-head"], "speaker_cpc_linhead"),  # baselines' head
+    "kws:extra": ("tasks.kws.train", [], "kws_extra"),                    # seeds 3-4 of the tied cells
+    "speaker_cpc:extra": ("tasks.speaker_cpc.train", [], "speaker_cpc_extra"),
 }
+# run groups whose full-rank Conformer keeps the task's own batch (TERA / ViT / everyone's), not FULL_FRAMES
+BATCH_MATCHED = {"phoneme_ctc_bm", "kws_bm"}
 ARCH_DIR = {"hubert": "hubert_base", "cpc": "cpc", "vit": "vit_base", "hubert_cnn": "hubert_base_cnnlora",
             "hubert_mel": "hubert_base_mel", "conformer_hubertfe": "d1024_L4_hubertfe",
             "conformer_hubertfe_conv": "d1024_L4_hubertfe_convlora", "conformer_mel20": "d1024_L4_mel20",
@@ -136,7 +147,8 @@ def plan(args):
                        "--out", str(out)] + (["--lr", repr(lr)] if lr else [])
                 if arch != "conformer":
                     cmd += ["--arch", arch]
-                if mode == "full" and arch == "conformer":  # the LoRA runs' batch (segment tasks): the heaviest d1024_L4 LoRA
+                if mode == "full" and arch == "conformer" and group not in BATCH_MATCHED:  # the LoRA runs' batch (segment
+                    # tasks): the heaviest d1024_L4 LoRA
                     cmd += ["--max-frames", str(FULL_FRAMES)]  # run peaked at 4.8 GB, + ~1.6 GB of weights/Adam
                 if args.smoke:
                     cmd += ["--smoke", "--device", "cpu"]

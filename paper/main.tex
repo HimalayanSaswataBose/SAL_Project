@@ -394,9 +394,9 @@ convolutions) for phoneme recognition, and ViT's patch embedding for emotion and
 
 Every Study~B run uses one recipe (learning rate $3\cdot10^{-4}$, AdamW, warm-up and cosine decay, bf16, the
 step budgets above for phonemes and emotion and 10k for speaker and keywords, early stopping on dev) and three seeds
-per cell, each with its own $\Wz$: 576 parameter-matched and 108 head-to-head runs on 12\,GB GPUs. A run
+per cell, each with its own $\Wz$: 480 parameter-matched and 108 head-to-head runs on 12\,GB GPUs. A run
 \emph{stalls} when it ends more than .10 worse than its cell's best seed with a final training loss more than 0.5
-above that seed's; each of the 15 stalled runs was replaced by a fresh seed (all recovered within three tries).
+above that seed's; each of the 14 stalled runs was replaced by a fresh seed (all recovered within three tries).
 Leaving stalled runs and replacements out changes none of the 362 verdicts (planned, per-rank, head-to-head); keeping the stalled runs
 instead turns 22 wins (6 of 90 planned) into ties, by inflating baseline variance, and none into losses.
 
@@ -409,7 +409,7 @@ and every rank is also tested on its own against the block's pooled within-cell 
 \subsection{What the models attend to}
 \label{sec:analyses}
 
-\textbf{Error structure} (Study~A): the share of phoneme errors keeping the true phone's manner, place or voicing,
+\textbf{Error structure} (Study~A, base condition, three seeds): the share of phoneme errors keeping the true phone's manner, place or voicing,
 against chance (each phone's errors spread over the other phones in proportion to how often the model predicts them),
 and the PanPhon distance of errors \citep{mortensen2016panphon}.
 
@@ -465,20 +465,20 @@ $r=256$ and full rank from .82 to .93--.96, and five enrolment utterances lift e
 \begin{figure}[t]
 \centering
 \input{generated/fig_errors.tex}
-\caption{Study~A phoneme errors (log-mel, seed 0, mean of four conditions): share of errors keeping the true phone's
-manner, place (consonants) or voicing (consonants). Dotted: chance for the same model.}
+\caption{Study~A phoneme errors (log-mel, base condition, mean of three seeds, s.d.\ ${\le}.01$; patch within .03):
+share of errors keeping the true phone's manner, place (consonants) or voicing (consonants). Dotted: chance.}
 \label{fig:errors}
 \end{figure}
 
 \textbf{The frozen random encoder already preserves voicing} (Fig.~\ref{fig:errors}): 68\% of head-only consonant
-errors keep it (chance 50\%), while place is at chance (.29 vs.\ .28). \textbf{The first adapters buy manner}: from
+errors keep it (chance 50\%), while place is at chance (.28 vs.\ .28). \textbf{The first adapters buy manner}: from
 $r=8$ on, 62\% of errors keep it, against 23\% by chance. \textbf{Capacity buys place}: errors keeping place grow from
-.38 ($r=8$) to .45 ($r=256$) and .53 (full rank), while voicing falls to chance (.54) as the remaining confusions become
+.38 ($r=8$) to .45 ($r=256$) and .54 (full rank), while voicing falls to near chance (.54 vs.\ .50) as the remaining confusions become
 voicing pairs (/d/--/t/, /z/--/s/) and reduced vowels. Errors stay articulatorily close at every capacity (PanPhon
-distance .14--.15 against .24), and the feature error per token falls from .062 (head only) to .028 ($r=8$) and .009
-(full rank). Per manner class, the share of full-rank F1 at $r=8$ and $r=256$ is 83$\to$91\% for stops and
-affricates, 84$\to$91\% for vowels, 84$\to$93\% for nasals, 87$\to$94\% for fricatives and 91$\to$95\% for liquids:
-vowels stay lowest in F1, and stops are no more rank-hungry than vowels.
+distance .14--.16 against .24), and the feature error per token falls from .063 (head only) to .027 ($r=8$) and .009
+(full rank). Per manner class, the share of full-rank F1 at $r=8$ and $r=256$ is 83$\to$91\% for stops, 83$\to$90\% for
+affricates, 85$\to$91\% for vowels, 85$\to$92\% for nasals, 87$\to$93\% for fricatives and 91$\to$95\% for liquids:
+vowels and affricates stay among the lowest in F1, and stops are no more rank-hungry than vowels.
 
 \subsection{Parameter-matched comparison}
 \label{sec:res-protocol}
@@ -617,7 +617,7 @@ returns diminish with each doubling of the rank, as a low intrinsic dimension pr
 \textbf{RQ2, phonetic properties: H2 is supported for properties, not for classes.} Voicing comes free with the random
 encoder, manner with the first adapters, place with capacity (Fig.~\ref{fig:errors}), and errors stay
 articulatorily close. Phone classes, however, gain at similar rates (83--91\% of full rank at $r=8$): stops are no
-more rank-hungry than vowels, which stay hardest at every rank.
+more rank-hungry than vowels, which stay among the hardest at every rank.
 
 \textbf{RQ3, task dependence: H3 is supported.} At $r=8$, speaker identity, emotion and keywords reach 92--96\% of
 full rank in both studies, while phonemes reach 85\% (segments) or 71\% (CTC) and gain up to full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}).
@@ -648,7 +648,7 @@ rank, against 160\,s for TERA (all modes) and for ViT at full rank, and 60\,s (4
 the waveform models; at full rank on keywords the Conformers had 240\,s against 128\,s. This favours the Conformers,
 most of all at full rank. The head-to-heads remove the input and head asymmetries, but their
 Conformer side was trained with the two auxiliary losses, which changed Study~A results by at most .007 on phonemes.
-\textbf{Statistics.} Three seeds per cell detect large effects only; 15 stalled runs were replaced on fresh seeds by a
+\textbf{Statistics.} Three seeds per cell detect large effects only; 14 stalled runs were replaced on fresh seeds by a
 fixed rule, which could hide instability in the baselines and the head-to-head Conformers (we report stall rates;
 keeping them would turn 6 planned wins into ties).
 \textbf{Scope.} English read and acted speech, one encoder size, one adapter placement; the emotion protocol shares

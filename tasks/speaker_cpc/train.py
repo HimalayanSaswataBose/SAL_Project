@@ -8,7 +8,8 @@ speakers and sessions are also in training: the baseline's protocol, leakage inc
 items are random 1.28 s crops (CPC_audio's window), scored on non-overlapping 1.28 s test windows
 (`test`, the one-to-one number) and on whole test utterances (`test_utt`). The Conformer keeps the
 speaker-ID task's decoder (mean + std, cosine classifier, AAM-softmax); CPC keeps CPC_audio's speaker
-classifier: the mean of c_t and one linear layer, cross-entropy.
+classifier: the mean of c_t and one linear layer, cross-entropy. --linear-head (2026-12-01, the user) gives our
+Conformer the baselines' head instead: mean pooling, one linear layer, cross-entropy.
 """
 import torch.nn as nn
 
@@ -30,13 +31,16 @@ EVAL_FRAMES = {"fbank": 24000, "wave": 8000}
 
 
 def main():
-    args = parser(TASK, {"max_steps": 10000, "eval_every": 500, "patience": 20}).parse_args()
+    p = parser(TASK, {"max_steps": 10000, "eval_every": 500, "patience": 20})
+    p.add_argument("--linear-head", action="store_true",
+                   help="our Conformer with the baselines' head (mean pooling, one linear layer, cross-entropy)")
+    args = p.parse_args()
     wave = INPUT.get(args.arch) == "wave"
     kw = {"in_memory": args.in_memory, "input": "wave" if wave else "fbank"}
     train = SpanDataset(TASK, "train", crop=CROP, train=True, **kw)
     dev, test, test_utt = (SpanDataset(TASK, s, **kw) for s in ("dev", "test", "test_utt"))
     classes = train.meta["classes"]
-    if args.arch == "conformer":
+    if args.arch == "conformer" and not args.linear_head:
         loss = aam_loss()
         model, cfg, run_dir, info = setup(TASK, args, LORA, len(classes), "utterance", train.feat_dim,
                                           decoder_kw={"cosine": True})
