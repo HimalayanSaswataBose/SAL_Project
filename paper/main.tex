@@ -347,8 +347,8 @@ from the mean of the encoder frames inside them, and emotion adds F0 and voicing
 Each task runs head only, LoRA $r\in\{8,\dots,256\}$ and full rank, with the task loss alone or adding masked
 reconstruction \citep{liu2020mockingjay,liu2021tera}, VICReg \citep{bardes2022vicreg}, or both: 174 runs on seed 0,
 the base condition repeated on seeds 1--2. Heads are MLPs (speaker ID: additive angular margin,
-\citealp{deng2019arcface}); training uses AdamW, SpecAugment \citep{park2019specaugment}, a fixed step budget
-(phoneme 20k, speaker 10k, emotion 5k) and the best-dev checkpoint. The metric is test macro-F1.
+\citealp{deng2019arcface}); training uses AdamW ($10^{-3}$ for phonemes below full rank, else $3{\cdot}10^{-4}$), SpecAugment \citep{park2019specaugment}, a fixed step budget
+(phoneme 20k, speaker 10k, emotion 5k) and the best-dev checkpoint; the metric is test macro-F1.
 
 
 \begin{table}[t]
@@ -668,7 +668,8 @@ from all), from the front end's output only, and from up to 300 segments per pho
 All corpora are public and were used under their licences; CREMA-D actors consented to research use. We train no
 speaker-identification system for deployment; speaker identification is used only to measure what the encoders
 retain. Random-weight training reduces pre-training compute but not the compute of the sweep itself, which ran on
-shared university GPUs.
+shared university GPUs (12\,GB): about 580 GPU-hours of training for the 1,048 runs reported (Study~A, Study~B and
+the follow-ups), and about 730 with pilots and discontinued tasks.
 
 \newpage
 \bibliography{references}
