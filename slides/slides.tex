@@ -158,23 +158,23 @@ Class-activation maps over a frozen random front end may merely echo the input s
 \end{frame}
 
 % ================================================================ 3 · RQs AND OUTCOMES
-\begin{frame}{Research questions and hypotheses}{Research questions}
-\fontsize{7.6}{10.5}\selectfont\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.8pt}{2.2pt}}
+\begin{frame}{Research questions, hypotheses and verdicts}{Research questions}
+\fontsize{7.5}{10.3}\selectfont\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.6pt}{2pt}}
 \renewcommand{\arraystretch}{1.06}
-\begin{tabularx}{\textwidth}{@{}L{9mm}L{9mm}L{55mm}X@{}}
-\lab{RQ} & \lab{Gap} & \lab{Question} & \lab{Hypothesis}\\ \hr
+\begin{tabularx}{\textwidth}{@{}L{9mm}L{9mm}L{43mm}XL{18mm}@{}}
+\lab{RQ} & \lab{Gap} & \lab{Question} & \lab{Hypothesis} & \lab{Verdict}\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ1} & \gap{G1} & How much of a frozen random encoder must be trained for
-phonemes, and how does it scale with rank? & H1: adapters training ${\le}8.2\%$ of the encoder recover
-${\ge}80\%$ of full-rank phoneme performance.\\ \hr
+phonemes? & H1: training ${\le}8.2\%$ of the encoder recovers ${\ge}80\%$ of
+full-rank phoneme performance. & \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ2} & \gap{G3} & Which articulatory properties does a low-capacity model
-capture? & H2: manner and voicing are captured at low rank; place needs capacity.\\ \hr
+capture? & H2: manner and voicing are captured at low rank; place needs capacity. & \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ3} & \gap{G1} & Is the redundancy specific to phonetic categorisation?
-& H3: speaker, emotion and keyword tasks saturate at a lower rank.\\ \hr
+& H3: speaker, emotion and keyword tasks saturate at a lower rank. & \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ4} & \gap{G2} & At matched size and data, is the Conformer a better random
-substrate: its sequence model or its input? & H4: it beats random HuBERT, TERA and ViT along the axis, also on
-their own input systems.\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ5} & \gap{G4} & Do low-capacity models use textbook acoustic cues, beyond
-the frozen front end's imprint? & H5: maps concentrate in each phone group's cue band beyond the activation alone.\\ \hr
+substrate, and why? & H4: it beats random HuBERT, TERA and ViT, also on their own
+input systems. & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ5} & \gap{G4} & Do low-capacity models use textbook cues beyond the front
+end's imprint? & H5: maps concentrate in each phone group's cue band beyond the activation. & \yes\\ \hr
 \end{tabularx}
 \end{frame}
 
@@ -321,27 +321,19 @@ $\alpha{=}.05$.\\[0.8mm]
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.52\textwidth}
 \begin{tikzpicture}
-\begin{axis}[capacityaxis, width=\linewidth, height=4.0cm, ymin=35, ymax=104, ylabel={\% of full rank},
+\begin{axis}[capacityaxis, width=\linewidth, height=4.0cm, ymin=35, ymax=104, ylabel={\% of full-rank $1-$PER},
   legend style={at={(0.5,1.02)}, anchor=south, draw=none, font=\scriptsize, legend columns=2,
   /tikz/every even column/.append style={column sep=0.3cm}},
   extra y ticks={80}, extra y tick style={grid=major, major grid style={densely dotted, black!60}}, extra y tick labels={}]
-\addplot[color=cLM, mark=*, mark size=1.4pt, line width=0.9pt] coordinates {(0,40.7) (1,71.0) (2,75.3) (3,78.2) (4,79.5) (5,81.6) (6,83.5) (7,100)};
-\addlegendentry{Phoneme ($1-$PER)}
-\addplot[color=cLM, densely dashed, mark=*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,41.0) (1,69.2) (2,73.4) (3,76.5) (4,78.9) (5,80.7) (6,82.1) (7,100)};
-\addplot[color=cTE, mark=square*, mark size=1.4pt, line width=0.9pt] coordinates {(0,65.6) (1,91.9) (2,93.3) (3,94.2) (4,95.4) (5,96.5) (6,97.1) (7,100)};
-\addlegendentry{Speaker ID}
-\addplot[color=cTE, densely dashed, mark=square*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,83.0) (1,95.0) (2,95.7) (3,96.7) (4,97.2) (5,97.6) (6,98.1) (7,100)};
-\addplot[color=cVI, mark=triangle*, mark size=1.4pt, line width=0.9pt] coordinates {(0,83.8) (1,93.2) (2,93.1) (3,94.9) (4,92.6) (5,92.1) (6,92.6) (7,100)};
-\addlegendentry{Emotion}
-\addplot[color=cVI, densely dashed, mark=triangle*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,84.3) (1,93.0) (2,94.7) (3,93.9) (4,93.6) (5,93.5) (6,92.5) (7,100)};
-\addplot[color=cAffr, mark=diamond*, mark size=1.4pt, line width=0.9pt] coordinates {(0,54.4) (1,93.6) (2,94.2) (3,94.9) (4,95.5) (5,96.0) (6,96.5) (7,100)};
-\addlegendentry{Keywords}
-\addplot[color=cAffr, densely dashed, mark=diamond*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,63.9) (1,94.3) (2,94.9) (3,95.5) (4,95.7) (5,96.3) (6,96.8) (7,100)};
+\addplot[mLM] coordinates {(0,40.7) (1,71.0) (2,75.3) (3,78.2) (4,79.5) (5,81.6) (6,83.5) (7,100)};
+\addlegendentry{Conformer, log-mel}
+\addplot[mPA] coordinates {(0,41.0) (1,69.2) (2,73.4) (3,76.5) (4,78.9) (5,80.7) (6,82.1) (7,100)};
+\addlegendentry{Conformer, patch}
 \node[font=\tiny, text=black!60, anchor=north east] at (axis cs:7.2,79.3) {proposal: 80\%};
 \end{axis}
 \end{tikzpicture}\par\vspace{0.4mm}
-\figcap{Share of each Conformer's full-rank score (phonemes: $1-$PER) along the capacity axis, under each baseline's
-protocol; solid: log-mel, dashed: patch; mean of 3 seeds.}
+\figcap{Phoneme recognition (SUPERB protocol, CTC): $1-$PER as a share of each Conformer's full rank; mean of 3
+seeds.}
 \end{column}
 \begin{column}{0.45\textwidth}
 \lab{Phoneme recognition (CTC), mean of 3 seeds}\par\vspace{0.6mm}
@@ -436,36 +428,46 @@ all phones & .55 & .68 & .90\\ \hr
 
 % ================================================================ 9 · RQ3
 \begin{frame}{Utterance-level tasks saturate at the smallest rank}{Result \textperiodcentered\ RQ3 task dependence}
-\begin{columns}[c,totalwidth=\textwidth]
-\begin{column}{0.54\textwidth}
-\vspace{3mm}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.56\textwidth}
+\centering
 \begin{tikzpicture}
-\begin{axis}[xbar, scale only axis, width=4.35cm, height=4.0cm, xmin=50, xmax=104, xtick={50,60,...,100},
-  bar width=6pt, symbolic y coords={kw,em,sp,ph}, ytick={kw,em,sp,ph},
-  yticklabels={{Keywords\\[0.6ex]{\tiny 93.6 / 94.3}},{Emotion\\[0.6ex]{\tiny 93.2 / 93.0}},{Speaker ID\\[0.6ex]{\tiny 91.9 / 95.0}},{Phoneme ($1-$PER)\\[0.6ex]{\tiny 71.0 / 69.2}}},
-  yticklabel style={align=right}, enlarge y limits=0.18,
-  tick label style={font=\scriptsize}, label style={font=\scriptsize},
-  xlabel={\% of full rank at $r{=}8$ (0.26\% of the encoder trained)}, xmajorgrids, grid style={black!10},
-  reverse legend, legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, draw=none, font=\scriptsize,
-  /tikz/every even column/.append style={column sep=0.3cm}}]
-\addplot[fill=cPA, draw=none] coordinates {(69.2,ph) [69.2] (95.0,sp) [95.0] (93.0,em) [93.0] (94.3,kw) [94.3]};
-\addlegendentry{Conformer, patch}
-\addplot[fill=cLM, draw=none] coordinates {(71.0,ph) [71.0] (91.9,sp) [91.9] (93.2,em) [93.2] (93.6,kw) [93.6]};
+\begin{groupplot}[group style={group size=2 by 2, horizontal sep=1.1cm, vertical sep=1.0cm},
+  scale only axis, width=2.55cm, height=1.2cm, ymin=35, ymax=104, ytick={40,60,80,100},
+  xmin=-0.4, xmax=7.4, xtick={0,1,6,7}, xticklabels={h,8,256,F}, tick label style={font=\tiny},
+  title style={font=\scriptsize, yshift=-0.4ex}, ymajorgrids, grid style={black!10},
+  legend style={draw=none, font=\scriptsize, legend columns=2, /tikz/every even column/.append style={column sep=0.3cm}}]
+\nextgroupplot[title={Phoneme ($1-$PER)}, legend to name=rqthree]
+\addplot[mLM] coordinates {(0,40.7) (1,71.0) (2,75.3) (3,78.2) (4,79.5) (5,81.6) (6,83.5) (7,100)};
 \addlegendentry{Conformer, log-mel}
-\end{axis}
-\end{tikzpicture}\par\vspace{0.4mm}
-\figcap{Each baseline's protocol, 3 seeds; values: log-mel / patch.}
+\addplot[mPA] coordinates {(0,41.0) (1,69.2) (2,73.4) (3,76.5) (4,78.9) (5,80.7) (6,82.1) (7,100)};
+\addlegendentry{Conformer, patch}
+\nextgroupplot[title={Speaker ID}]
+\addplot[mLM] coordinates {(0,65.6) (1,91.9) (2,93.3) (3,94.2) (4,95.4) (5,96.5) (6,97.1) (7,100)};
+\addplot[mPA] coordinates {(0,83.0) (1,95.0) (2,95.7) (3,96.7) (4,97.2) (5,97.6) (6,98.1) (7,100)};
+\nextgroupplot[title={Emotion}]
+\addplot[mLM] coordinates {(0,83.8) (1,93.2) (2,93.1) (3,94.9) (4,92.6) (5,92.1) (6,92.6) (7,100)};
+\addplot[mPA] coordinates {(0,84.3) (1,93.0) (2,94.7) (3,93.9) (4,93.6) (5,93.5) (6,92.5) (7,100)};
+\nextgroupplot[title={Keywords}]
+\addplot[mLM] coordinates {(0,54.4) (1,93.6) (2,94.2) (3,94.9) (4,95.5) (5,96.0) (6,96.5) (7,100)};
+\addplot[mPA] coordinates {(0,63.9) (1,94.3) (2,94.9) (3,95.5) (4,95.7) (5,96.3) (6,96.8) (7,100)};
+\end{groupplot}
+\node[anchor=north] at ($(group c1r2.south)!0.5!(group c2r2.south)+(0,-0.45)$) {\pgfplotslegendfromname{rqthree}};
+\end{tikzpicture}\par\vspace{1mm}
+\figcap{One graph per task: \% of each Conformer's full-rank score (h: head only, F: full rank); 3 seeds.}
 \end{column}
-\begin{column}{0.43\textwidth}
-\fontsize{7.5}{10.3}\selectfont
-\bignum{cTE}{92--95\%}\par\vspace{0.4mm}
-of full rank for speaker identity, emotion and keywords at $r{=}8$, with either front end\par\vspace{2.4mm}
-\bignum{cLM}{69--71\%}\par\vspace{0.4mm}
-for phoneme recognition, which keeps gaining: 82--84\% at $r{=}256$\par\vspace{2.4mm}
-\begin{itemize}\fontsize{7.2}{9.9}\selectfont
-\item On emotion every baseline is worse at full rank than with adapters (HuBERT .407 $\to$ .392, TERA .483 $\to$
-.400, ViT .510 $\to$ .457); the Conformers gain (.600 $\to$ .648) only with their pitch channels.
-\end{itemize}\par\vspace{2.6mm}
+\begin{column}{0.41\textwidth}
+\lab{Share of full rank} {\fontsize{6.2}{8.6}\selectfont\color{muted}(\%, log-mel / patch)}\par\vspace{1mm}
+{\fontsize{7.6}{10.5}\selectfont\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}L{25mm}R{14mm}R{14mm}@{}}
+\lab{Task} & \labnc{$r{=}8$} & \labnc{$r{=}256$}\\ \hr
+Speaker ID & 91.9 / 95.0 & 97.1 / 98.1\\
+Emotion & 93.2 / 93.0 & 92.6 / 92.5\\
+Keywords & 93.6 / 94.3 & 96.5 / 96.8\\ \hr
+Phoneme ($1-$PER) & 71.0 / 69.2 & 83.5 / 82.1\\ \hr
+\end{tabular}}\par\vspace{2.4mm}
+{\fontsize{7.4}{10.2}\selectfont Each utterance-level task is at 92--95\% of its full rank from $r{=}8$; phoneme
+recognition is at 69--71\% and keeps gaining up to full rank.\par}\vspace{2.6mm}
 \chip{cWin}{H3 supported}
 \end{column}
 \end{columns}
@@ -488,20 +490,60 @@ ViT .704); \textbf{full rank} .076 vs.\ .126--.181.}\end{column}
 \end{frame}
 
 % ================================================================ 11 · PLANNED COMPARISONS
-\begin{frame}{Every planned comparison is a significant win}{Result \textperiodcentered\ RQ4 planned comparisons}
-\centering
-\vspace{1.8mm}
-{\fontsize{6.8}{8.9}\selectfont\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{5pt}
-\input{../paper/generated/tab_planned.tex}}\par\vspace{1.6mm}
-{\fontsize{6.9}{9.5}\selectfont \win\ significant win (Holm over 9 tests per task and Conformer); margin: Conformer
-$-$ baseline. \textbf{45 / 45 wins per Conformer.}\par}
+\begin{frame}{Every planned comparison is a significant win, on every task}{Result \textperiodcentered\ RQ4 planned comparisons}
+\vspace{1.4mm}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.485\textwidth}
+\lab{Phoneme (PER)}\par\vspace{0.6mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}L{12.5mm}*{6}{R{7.9mm}}@{}}
+ & \multicolumn{3}{c}{\labnc{log-mel}} & \multicolumn{3}{c}{\labnc{patch}}\\
+\lab{Baseline} & \labnc{head} & \labnc{LoRA} & \labnc{full} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+HuBERT & \win\,.359 & \win\,.621 & \win\,.104 & \win\,.359 & \win\,.603 & \win\,.098\\
+TERA-20ms & \win\,.364 & \win\,.407 & \win\,.057 & \win\,.364 & \win\,.389 & \win\,.051\\
+ViT & \win\,.079 & \win\,.096 & \win\,.050 & \win\,.080 & \win\,.078 & \win\,.044\\ \hr
+\end{tabular}}\par\vspace{3.4mm}
+\lab{Emotion}\par\vspace{0.6mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}L{12.5mm}*{6}{R{7.9mm}}@{}}
+ & \multicolumn{3}{c}{\labnc{log-mel}} & \multicolumn{3}{c}{\labnc{patch}}\\
+\lab{Baseline} & \labnc{head} & \labnc{LoRA} & \labnc{full} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+HuBERT & \win\,.112 & \win\,.186 & \win\,.256 & \win\,.110 & \win\,.184 & \win\,.249\\
+TERA-20ms & \win\,.148 & \win\,.116 & \win\,.248 & \win\,.147 & \win\,.113 & \win\,.242\\
+ViT & \win\,.126 & \win\,.090 & \win\,.191 & \win\,.124 & \win\,.087 & \win\,.184\\ \hr
+\end{tabular}}
+\end{column}
+\begin{column}{0.485\textwidth}
+\lab{Speaker ID} \labnc{(1.28\,s windows)}\par\vspace{0.6mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}L{12.5mm}*{6}{R{7.9mm}}@{}}
+ & \multicolumn{3}{c}{\labnc{log-mel}} & \multicolumn{3}{c}{\labnc{patch}}\\
+\lab{Baseline} & \labnc{head} & \labnc{LoRA} & \labnc{full} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+HuBERT & \win\,.425 & \win\,.128 & \win\,.070 & \win\,.595 & \win\,.144 & \win\,.066\\
+TERA-20ms & \win\,.199 & \win\,.017 & \win\,.006 & \win\,.368 & \win\,.033 & \win\,.002\\
+ViT & \win\,.465 & \win\,.156 & \win\,.020 & \win\,.635 & \win\,.172 & \win\,.016\\ \hr
+\end{tabular}}\par\vspace{3.4mm}
+\lab{Keywords}\par\vspace{0.6mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}L{12.5mm}*{6}{R{7.9mm}}@{}}
+ & \multicolumn{3}{c}{\labnc{log-mel}} & \multicolumn{3}{c}{\labnc{patch}}\\
+\lab{Baseline} & \labnc{head} & \labnc{LoRA} & \labnc{full} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+HuBERT & \win\,.236 & \win\,.285 & \win\,.477 & \win\,.324 & \win\,.285 & \win\,.472\\
+TERA-20ms & \win\,.268 & \win\,.005 & \win\,.059 & \win\,.356 & \win\,.005 & \win\,.054\\
+ViT & \win\,.388 & \win\,.127 & \win\,.050 & \win\,.476 & \win\,.127 & \win\,.045\\ \hr
+\end{tabular}}
+\end{column}
+\end{columns}\par\vspace{2.4mm}
+{\fontsize{6.9}{9.5}\selectfont \win\ significant win (Holm over 9 tests per task and Conformer); margin: Conformer $-$
+baseline (PER: baseline $-$ Conformer). Speaker ID on whole utterances: 9 of 9 wins as well.\par}
 \end{frame}
 
 % ================================================================ 12 · HEAD-TO-HEADS AND STABILITY
-\begin{frame}{The advantage comes from the sequence model}{Result \textperiodcentered\ RQ4 head-to-heads}
+\begin{frame}{The advantage comes from the sequence model, on each task}{Result \textperiodcentered\ RQ4 head-to-heads}
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.52\textwidth}
 \centering
+\vspace{2mm}
 \begin{tikzpicture}[scale=0.94, transform shape, font=\fontsize{7}{9}\selectfont, >={Stealth[length=1.4mm]},
   bx/.style={draw, rounded corners=1.5pt, align=center, minimum height=9.4mm, inner sep=3.6pt}]
 \node[anchor=west, font=\footnotesize\bfseries] at (0,0.75) {Parameter-matched comparison};
@@ -516,41 +558,55 @@ $-$ baseline. \textbf{45 / 45 wins per Conformer.}\par}
 \node[bx, fill=cMH!22, text width=1.2cm] (h2) at (5.95,-2.4) {same head};
 \draw[->] (i2.east) -- (s2a.west); \draw[->] (i2.east) -- (s2b.west);
 \draw[->] (s2a.east) -- (h2.west); \draw[->] (s2b.east) -- (h2.west);
-\end{tikzpicture}\par\vspace{2mm}
-\resizebox{\linewidth}{!}{\input{../paper/generated/tab_h2h.tex}}
+\end{tikzpicture}\par\vspace{3mm}
+{\fontsize{7}{9.7}\selectfont\raggedright Our four blocks replace the baseline's sequence model on its own input
+system and head. Phoneme, $r{=}256$: PER .573 (ours) vs.\ .883 (HuBERT); the frozen convolutions limit head only and
+full rank.\par}
 \end{column}
 \begin{column}{0.45\textwidth}
-\fontsize{7.4}{10.2}\selectfont
-\pbox{bluF}{bluD}{\boxw}{\textbf{On HuBERT's waveform convolutions} our four blocks lower PER across the LoRA block by
-\textbf{.283} ($r{=}256$: .573 vs.\ .883), and by .165 when the convolutions also get LoRA (.257 vs.\ .455). Head only
-and full rank tie: the frozen convolutions limit both.}\par\vspace{2.4mm}
-\pbox{bluF}{bluD}{\boxw}{\textbf{On ViT's patch embedding} the Conformer wins all six emotion and keyword
-comparisons.}\par\vspace{2.4mm}
-\pbox{greF}{greD}{\boxw}{\textbf{Training stability} (stalled runs): main Conformers \textbf{0 of 96}; HuBERT and
-TERA-20ms 1 of 97 each; ViT-20ms on phonemes 5 of 29; our blocks on HuBERT's convolutions 6 of 30.}
+\lab{Phoneme (PER), on HuBERT's convolutions}\par\vspace{0.6mm}
+{\fontsize{6.8}{9.2}\selectfont\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{24mm}R{11mm}R{11mm}R{11mm}@{}}
+\lab{Our blocks} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+vs.\ HuBERT's & \tie\,.087 & \win\,.283 & \tie\,.009\\
++ LoRA on convs & -- & \win\,.165 & --\\ \hr
+\end{tabular}}\par\vspace{2.2mm}
+\lab{Emotion, on ViT's patch embedding}\par\vspace{0.6mm}
+{\fontsize{6.8}{9.2}\selectfont\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{24mm}R{11mm}R{11mm}R{11mm}@{}}
+\lab{Our blocks} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+vs.\ ViT's & \win\,.055 & \win\,.053 & \win\,.136\\ \hr
+\end{tabular}}\par\vspace{2.2mm}
+\lab{Keywords, on ViT's patch embedding}\par\vspace{0.6mm}
+{\fontsize{6.8}{9.2}\selectfont\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{24mm}R{11mm}R{11mm}R{11mm}@{}}
+\lab{Our blocks} & \labnc{head} & \labnc{LoRA} & \labnc{full}\\ \hr
+vs.\ ViT's & \win\,.363 & \win\,.087 & \win\,.034\\ \hr
+\end{tabular}}
 \end{column}
 \end{columns}
 \end{frame}
 
 % ================================================================ 13 · FOLLOW-UPS
-\begin{frame}{Removing the protocol asymmetries: 136 follow-up runs}{Robustness}
-\fontsize{7.3}{10.1}\selectfont
-\renewcommand{\arraystretch}{1.06}
-\begin{tabularx}{\textwidth}{@{}L{40mm}>{\raggedleft\arraybackslash}p{7mm}XL{38mm}@{}}
-\lab{Follow-up} & \lab{Runs} & \lab{What changed} & \lab{Verdicts}\\ \hr
-\textbf{Emotion without pitch} (only the Conformers had F0 and voicing) & 48 &
-head only .543 $\to$ .417; $r{=}256$ .600 $\to$ .639; full .648 $\to$ .630 &
-log-mel head-only \win\win\win\ $\to$ \tie\tie\tie\ ($-$.014 to $+$.022); all else stands\\ \hr
-\textbf{Full rank at the baselines' batch} (160\,s or 128\,s, not 240\,s) & 12 &
-PER .076 $\to$ .080 (patch .082 $\to$ .086); keyword accuracy $-$.002 to $-$.006 & no change\\ \hr
-\textbf{Speaker ID with the baselines' linear head} (not the angular-margin MLP) & 48 &
-better at every capacity ($r{=}8$: .912 $\to$ .942) &
-speaker tie with TERA-20ms ($r{=}256$) $\to$ \win\\ \hr
-\textbf{Seeds 3--4 on both sides of the 9 ties} with TERA-20ms & 28 &
-seven ties stay within 0.4 points & 2 ties $\to$ \win; shown beside, not instead of, the 3-seed verdicts\\ \hr
-\end{tabularx}\par\vspace{3mm}
-\pbox{tealF}{tealD}{\dimexpr\textwidth-5.6mm}{\textbf{With every asymmetry removed:} 42 wins and 3 ties (log-mel) and
-45 wins (patch) of the planned comparisons, no losses. Only the log-mel head-only emotion wins rested on pitch.}
+\begin{frame}{Removing the protocol asymmetries, task by task: 136 runs}{Robustness}
+\fontsize{6.9}{9.3}\selectfont
+\renewcommand{\arraystretch}{1.04}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.8pt}}
+\begin{tabularx}{\textwidth}{@{}L{15mm}L{38mm}R{7mm}XL{35mm}@{}}
+\lab{Task} & \lab{Follow-up} & \lab{Runs} & \lab{What changed} & \lab{Verdicts}\\ \hr
+\textbf{Phoneme} & full rank at the baselines' batch (160\,s) & 6 & PER .076 $\to$ .080 (patch .082 $\to$ .086)
+& no change\\ \hr
+\textbf{Speaker ID} & the baselines' linear head (not angular-margin) & 48 & better at every capacity ($r{=}8$: .912
+$\to$ .942) & $r{=}256$ tie with TERA $\to$ \win\\ \hr
+\textbf{Speaker ID} & seeds 3--4 on the $r{=}256$ tie & 4 & margin $+.005$ with 5 seeds & tie $\to$ \win\ (beside)\\ \hr
+\textbf{Emotion} & no pitch for the Conformers & 48 & head only .543 $\to$ .417; full .648 $\to$ .630 &
+log-mel head only \win\win\win\ $\to$ \tie\tie\tie; rest stands\\ \hr
+\textbf{Keywords} & full rank at the baselines' batch (128\,s) & 6 & accuracy .963 $\to$ .961 (patch .958 $\to$
+.952) & no change\\ \hr
+\textbf{Keywords} & seeds 3--4 on the 8 ties with TERA ($r{=}16$, 64--256) & 24 & 7 stay within 0.4 points & patch
+$r{=}16$ tie $\to$ \win\ (beside)\\ \hr
+\end{tabularx}\par\vspace{2mm}
+\pbox{tealF}{tealD}{\dimexpr\textwidth-5.6mm}{\textbf{Planned wins, all matched:} phoneme, speaker ID, keywords 9/9
+per Conformer; emotion 9/9 (patch), 6/9 (log-mel: head only ties).}
 \end{frame}
 
 % ================================================================ 14 · RQ5
@@ -601,11 +657,10 @@ scaled to its range; HiResCAM from head only (h) to full rank (F), Grad-CAM at f
 phoneme recognition ($1-$PER; PER .228 vs.\ .076), and 0.26\% recovers 71\%. & \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ2} & Place needs the most capacity: in the phoneme representations it gains $+.24$ by $r{=}8$
 and $+.26$ more to full rank, while manner (.80) and voicing (.85) are nearer their full-rank level (.95, .96). & \yes\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ3} & Speaker identity, emotion and keywords reach 92--95\% of full rank at
-$r{=}8$; phoneme recognition reaches 69--71\% and keeps gaining up to full rank. & \yes\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ4} & A shallow, wide, convolution-augmented random encoder beats 12-layer
-Transformers: 45/45 planned wins per model (42 for log-mel without pitch), and the
-advantage sits in the Conformer blocks. & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ3} & At $r{=}8$: speaker ID 92--95\%, emotion 93\%, keywords 94\% of full rank; phoneme
+recognition 69--71\%, still gaining up to full rank. & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ4} & On each task the Conformer wins every planned comparison against random HuBERT, TERA and ViT
+(emotion without pitch: log-mel head only ties), and the head-to-heads put the advantage in its blocks. & \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ5} & Low-capacity attributions fall on the cue bands at 1.3--2.8$\times$
 the frozen front end's imprint and localise in time where the activation does not. & \yes\\ \hr
 \end{tabularx}
@@ -648,9 +703,8 @@ seeds 1--2; every verdict recomputed with and without stalled runs.\par}
 \begin{columns}[c,totalwidth=\textwidth]
 \begin{column}{0.92\textwidth}
 {\kickerfont\fontsize{6.8}{9.4}\selectfont\color{white!58}TAKEAWAY}\par\vspace{3mm}
-{\serifdisp\fontsize{19}{24.5}\selectfont\color{white}With 0.26\% of its weights trained, a frozen random Conformer
-reaches 92--95\% of full rank on speaker, emotion and keyword tasks, and beats parameter-matched HuBERT, TERA and ViT
-in all 45 planned comparisons.\par}\vspace{5mm}
+{\serifdisp\fontsize{19}{24.5}\selectfont\color{white}On phoneme recognition, training 8.2\% of a frozen random Conformer
+recovers 84\% of full rank, and it beats parameter-matched HuBERT, TERA and ViT at every capacity tested.\par}\vspace{5mm}
 {\fontsize{8.6}{11.9}\selectfont\color{white!70}Thank you. Questions?\par}
 \end{column}
 \end{columns}
