@@ -438,53 +438,52 @@ all phones & .55 & .68 & .90\\ \hr
 \end{columns}
 \end{frame}
 
-% ================================================================ 9 · RQ3
-\begin{frame}{Utterance-level tasks saturate first, in every model}{Result \textperiodcentered\ RQ3 task dependence}
+% ================================================================ 9 · RQ3 AND RQ4 ALONG THE AXIS
+\begin{frame}{Utterance tasks saturate first; the Conformer leads}{Result \textperiodcentered\ RQ3 task dependence \textperiodcentered\ RQ4 architecture dependence}
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.49\textwidth}
 \centering
 \begin{tikzpicture}
-\begin{groupplot}[group style={group size=2 by 2, horizontal sep=0.9cm, vertical sep=1.0cm},
-  scale only axis, width=2.4cm, height=1.2cm, ymin=0, ymax=105, ytick={0,50,100},
-  xmin=-0.4, xmax=7.4, xtick={0,1,6,7}, xticklabels={h,8,256,F}, tick label style={font=\tiny},
-  title style={font=\scriptsize, yshift=-0.4ex}, ymajorgrids, grid style={black!10},
+\begin{groupplot}[group style={group size=2 by 2, horizontal sep=0.95cm, vertical sep=1.0cm},
+  scale only axis, width=2.4cm, height=1.2cm, xmin=-0.4, xmax=7.4, xtick={0,1,6,7}, xticklabels={h,8,256,F},
+  tick label style={font=\tiny}, title style={font=\scriptsize, yshift=-0.4ex}, ymajorgrids, grid style={black!10},
   legend style={draw=none, font=\fontsize{6}{8}\selectfont, legend columns=3, /tikz/every even column/.append style={column sep=0.12cm}}]
-\nextgroupplot[title={Phoneme ($1-$PER)}, legend to name=rqthree]
-\addplot[mLM, mark size=1.1pt] coordinates {(0,40.7) (1,71.0) (2,75.3) (3,78.2) (4,79.5) (5,81.6) (6,83.5) (7,100.0)};
+\nextgroupplot[title={Phoneme, PER $\downarrow$}, ymin=0, ymax=1.02, ytick={0,0.5,1}, legend to name=rqfour]
+\addplot[mLM, mark size=1.1pt] coordinates {(0,0.624) (1,0.344) (2,0.304) (3,0.277) (4,0.265) (5,0.246) (6,0.228) (7,0.076)};
 \addlegendentry{log-mel (ours)}
-\addplot[mPA, mark size=1.1pt] coordinates {(0,41.0) (1,69.2) (2,73.4) (3,76.5) (4,78.9) (5,80.7) (6,82.1) (7,100.0)};
+\addplot[mPA, mark size=1.1pt] coordinates {(0,0.624) (1,0.365) (2,0.326) (3,0.298) (4,0.276) (5,0.259) (6,0.246) (7,0.082)};
 \addlegendentry{patch (ours)}
-\addplot[mHU, mark size=1.1pt] coordinates {(0,2.1) (1,10.0) (2,8.9) (3,15.3) (4,12.7) (5,13.4) (6,14.3) (7,100.0)};
+\addplot[mHU, mark size=1.1pt] coordinates {(0,0.983) (1,0.918) (2,0.927) (3,0.875) (4,0.896) (5,0.89) (6,0.883) (7,0.181)};
 \addlegendentry{HuBERT}
-\addplot[mTE, mark size=1.1pt] coordinates {(0,1.4) (1,19.5) (2,26.1) (3,30.8) (4,37.8) (5,45.6) (6,58.7) (7,100.0)};
+\addplot[mTE, mark size=1.1pt] coordinates {(0,0.988) (1,0.831) (2,0.774) (3,0.733) (4,0.672) (5,0.605) (6,0.491) (7,0.133)};
 \addlegendentry{TERA-20ms}
-\addplot[mVI, mark size=1.1pt] coordinates {(0,33.9) (1,66.6) (2,69.3) (3,71.6) (4,73.5) (5,71.9) (6,77.7) (7,100.0)};
+\addplot[mVI, mark size=1.1pt] coordinates {(0,0.704) (1,0.418) (2,0.394) (3,0.374) (4,0.358) (5,0.372) (6,0.321) (7,0.126)};
 \addlegendentry{ViT}
-\nextgroupplot[title={Speaker ID}]
-\addplot[mLM, mark size=1.1pt] coordinates {(0,65.6) (1,91.9) (2,93.3) (3,94.2) (4,95.4) (5,96.5) (6,97.1) (7,100.0)};
-\addplot[mPA, mark size=1.1pt] coordinates {(0,83.0) (1,95.0) (2,95.7) (3,96.7) (4,97.2) (5,97.6) (6,98.1) (7,100.0)};
-\addplot[mHU, mark size=1.1pt] coordinates {(0,24.5) (1,81.9) (2,84.4) (3,86.9) (4,89.4) (5,91.8) (6,94.0) (7,100.0)};
-\addplot[mTE, mark size=1.1pt] coordinates {(0,45.8) (1,89.0) (2,91.2) (3,93.1) (4,94.8) (5,96.0) (6,97.2) (7,100.0)};
-\addplot[mVI, mark size=1.1pt] coordinates {(0,19.1) (1,71.5) (2,75.7) (3,79.5) (4,82.8) (5,85.6) (6,88.8) (7,100.0)};
-\nextgroupplot[title={Emotion}]
-\addplot[mLM, mark size=1.1pt] coordinates {(0,83.8) (1,93.2) (2,93.1) (3,94.9) (4,92.6) (5,92.1) (6,92.6) (7,100.0)};
-\addplot[mPA, mark size=1.1pt] coordinates {(0,84.3) (1,93.0) (2,94.7) (3,93.9) (4,93.6) (5,93.5) (6,92.5) (7,100.0)};
-\addplot[mHU, mark size=1.1pt] coordinates {(0,98.0) (1,94.8) (2,95.0) (3,100.0) (4,91.8) (5,94.1) (6,92.5) (7,89.1)};
-\addplot[mTE, mark size=1.1pt] coordinates {(0,79.5) (1,98.8) (2,100.0) (3,96.6) (4,99.0) (5,96.6) (6,97.2) (7,80.5)};
-\addplot[mVI, mark size=1.1pt] coordinates {(0,80.3) (1,99.2) (2,97.7) (3,98.8) (4,99.4) (5,100.0) (6,98.3) (7,88.1)};
-\nextgroupplot[title={Keywords}]
-\addplot[mLM, mark size=1.1pt] coordinates {(0,54.4) (1,93.6) (2,94.2) (3,94.9) (4,95.5) (5,96.0) (6,96.5) (7,100.0)};
-\addplot[mPA, mark size=1.1pt] coordinates {(0,63.9) (1,94.3) (2,94.9) (3,95.5) (4,95.7) (5,96.3) (6,96.8) (7,100.0)};
-\addplot[mHU, mark size=1.1pt] coordinates {(0,43.4) (1,88.3) (2,91.3) (3,94.1) (4,96.8) (5,98.2) (6,100.0) (7,73.0)};
-\addplot[mTE, mark size=1.1pt] coordinates {(0,27.6) (1,95.7) (2,97.3) (3,97.6) (4,98.5) (5,99.4) (6,100.0) (7,97.4)};
-\addplot[mVI, mark size=1.1pt] coordinates {(0,14.9) (1,80.9) (2,82.6) (3,85.7) (4,88.4) (5,90.3) (6,90.5) (7,100.0)};
+\nextgroupplot[title={Speaker ID, accuracy}, ymin=0.1, ymax=1.02, ytick={0.2,0.6,1}]
+\addplot[mLM, mark size=1.1pt] coordinates {(0,0.651) (1,0.912) (2,0.926) (3,0.934) (4,0.946) (5,0.957) (6,0.963) (7,0.992)};
+\addplot[mPA, mark size=1.1pt] coordinates {(0,0.82) (1,0.939) (2,0.946) (3,0.955) (4,0.96) (5,0.964) (6,0.969) (7,0.988)};
+\addplot[mHU, mark size=1.1pt] coordinates {(0,0.226) (1,0.755) (2,0.778) (3,0.801) (4,0.824) (5,0.846) (6,0.867) (7,0.922)};
+\addplot[mTE, mark size=1.1pt] coordinates {(0,0.452) (1,0.878) (2,0.899) (3,0.918) (4,0.935) (5,0.947) (6,0.958) (7,0.986)};
+\addplot[mVI, mark size=1.1pt] coordinates {(0,0.186) (1,0.695) (2,0.736) (3,0.773) (4,0.805) (5,0.832) (6,0.863) (7,0.972)};
+\nextgroupplot[title={Emotion, accuracy}, ymin=0.37, ymax=0.67, ytick={0.4,0.5,0.6}]
+\addplot[mLM, mark size=1.1pt] coordinates {(0,0.543) (1,0.604) (2,0.603) (3,0.615) (4,0.6) (5,0.597) (6,0.6) (7,0.648)};
+\addplot[mPA, mark size=1.1pt] coordinates {(0,0.541) (1,0.597) (2,0.608) (3,0.603) (4,0.601) (5,0.6) (6,0.594) (7,0.642)};
+\addplot[mHU, mark size=1.1pt] coordinates {(0,0.431) (1,0.417) (2,0.418) (3,0.44) (4,0.404) (5,0.414) (6,0.407) (7,0.392)};
+\addplot[mTE, mark size=1.1pt] coordinates {(0,0.395) (1,0.491) (2,0.497) (3,0.48) (4,0.492) (5,0.48) (6,0.483) (7,0.4)};
+\addplot[mVI, mark size=1.1pt] coordinates {(0,0.417) (1,0.515) (2,0.507) (3,0.513) (4,0.516) (5,0.519) (6,0.51) (7,0.457)};
+\nextgroupplot[title={Keywords, accuracy}, ymin=0.1, ymax=1.02, ytick={0.2,0.6,1}]
+\addplot[mLM, mark size=1.1pt] coordinates {(0,0.524) (1,0.901) (2,0.907) (3,0.914) (4,0.92) (5,0.924) (6,0.929) (7,0.963)};
+\addplot[mPA, mark size=1.1pt] coordinates {(0,0.612) (1,0.903) (2,0.909) (3,0.915) (4,0.917) (5,0.923) (6,0.927) (7,0.958)};
+\addplot[mHU, mark size=1.1pt] coordinates {(0,0.289) (1,0.588) (2,0.608) (3,0.627) (4,0.645) (5,0.654) (6,0.666) (7,0.486)};
+\addplot[mTE, mark size=1.1pt] coordinates {(0,0.256) (1,0.888) (2,0.903) (3,0.906) (4,0.914) (5,0.922) (6,0.928) (7,0.904)};
+\addplot[mVI, mark size=1.1pt] coordinates {(0,0.136) (1,0.739) (2,0.754) (3,0.782) (4,0.807) (5,0.824) (6,0.826) (7,0.913)};
 \end{groupplot}
-\node[anchor=north] at ($(group c1r2.south)!0.5!(group c2r2.south)+(0,-0.42)$) {\pgfplotslegendfromname{rqthree}};
+\node[anchor=north] at ($(group c1r2.south)!0.5!(group c2r2.south)+(0,-0.42)$) {\pgfplotslegendfromname{rqfour}};
 \end{tikzpicture}\par\vspace{0.6mm}
-\figcap{One graph per task: score as a \% of the model's own best on the axis (Conformers: full rank); 3 seeds.}
+\figcap{One graph per task, each under its baseline's protocol (h: head only, F: full rank); mean of 3 seeds.}
 \end{column}
 \begin{column}{0.48\textwidth}
-\lab{\% of best at} \labnc{$r{=}8$} {\fontsize{6.2}{8.6}\selectfont\color{muted}(0.26\% of the Conformer trained)}\par\vspace{1mm}
+\lab{\% of best at} \labnc{$r{=}8$} {\fontsize{6.2}{8.6}\selectfont\color{muted}(each model's own best on the axis)}\par\vspace{1mm}
 {\fontsize{7}{9.6}\selectfont\setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{@{}L{15mm}R{8.4mm}R{8.4mm}R{9.4mm}R{8.4mm}R{8mm}@{}}
  & \multicolumn{2}{c}{\hd{Conformer}} & & & \\[-0.6mm]
@@ -493,28 +492,13 @@ Speaker ID & 92 & 95 & 82 & 89 & 72\\
 Emotion & 93 & 93 & 95 & 99 & 99\\
 Keywords & 94 & 94 & 88 & 96 & 81\\ \hr
 Phoneme & 71 & 69 & 10 & 20 & 67\\ \hr
-\end{tabular}}\par\vspace{2.4mm}
-{\fontsize{7.3}{10.1}\selectfont For every model, phoneme recognition ($1-$PER) is furthest from its best at $r{=}8$. The
-Conformers reach 92--95\% on each utterance-level task but 69--71\% on phonemes, which keep gaining up to full rank.
-On emotion every baseline, and HuBERT on keywords, scores lower at full rank than with adapters.\par}\vspace{2.6mm}
+\end{tabular}}\par\vspace{2mm}
+{\fontsize{7.1}{9.8}\selectfont\textbf{RQ3.} In every model phoneme recognition is furthest from its best at $r{=}8$; the
+Conformers reach 92--95\% on each utterance-level task, 69--71\% on phonemes.\par}\vspace{1.4mm}
+{\fontsize{7.1}{9.8}\selectfont\textbf{RQ4.} The Conformers lead on each task along the axis (phoneme PER at $r{=}8$:
+.344 vs.\ .418 ViT, .831 TERA, .918 HuBERT); next two slides test it.\par}\vspace{2.2mm}
 \chip{cWin}{H3 supported}
 \end{column}
-\end{columns}
-\end{frame}
-
-% ================================================================ 10 · RQ4 CURVES
-\begin{frame}{The Conformer leads along the whole capacity axis}{Result \textperiodcentered\ RQ4 architecture dependence}
-\centering
-\vspace{1mm}
-\resizebox{0.93\linewidth}{!}{\input{../paper/generated/fig_protocol.tex}}\par\vspace{0.4mm}
-\figcap{\centering Under each baseline's own protocol; mean of 3 seeds, bars: s.d. Baselines train 2.25$\times$ the
-Conformer's adapter parameters at equal rank.}\vspace{1.6mm}
-\fontsize{7}{9.7}\selectfont
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.32\textwidth}\pbox{bluF}{bluD}{\boxw}{\textbf{Phoneme PER, $r{=}8$:} .344 (ours) vs.\ .418 ViT, .831 TERA, .918 HuBERT.}\end{column}
-\begin{column}{0.32\textwidth}\pbox{bluF}{bluD}{\boxw}{\textbf{Head only} .624 beats every baseline's probe (best
-ViT .704); \textbf{full rank} .076 vs.\ .126--.181.}\end{column}
-\begin{column}{0.32\textwidth}\pbox{greF}{greD}{\boxw}{\textbf{Reference:} pre-trained HuBERT Base, frozen: PER 13.89; ours at $r{=}256$: 22.8.}\end{column}
 \end{columns}
 \end{frame}
 
