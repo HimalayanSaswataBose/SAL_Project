@@ -283,34 +283,32 @@ Welch + Holm.}\\ \hr
 
 % ================================================================ 5 · WORK DONE
 \begin{frame}{Five parameter-matched encoders, trained and tested}{Work done}
-\vspace{0.6mm}
-\lab{Encoders, all from random weights} \hd{(at equal rank the baselines train \textbf{2.25$\times$} the Conformer's adapter parameters)}\par\vspace{0.6mm}
-{\fontsize{6.8}{9.3}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.3pt}{1.7pt}}%
-\begin{tabular}{@{}L{21mm}L{21.6mm}L{21.6mm}L{21.6mm}L{21.6mm}L{21.6mm}@{}}
+\vspace{0.4mm}
+\lab{Encoders, all from random weights} \hd{(at equal rank the baselines train \textbf{2.25$\times$} the Conformer's adapter parameters)}\par\vspace{0.5mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.2pt}{1.6pt}}%
+\begin{tabular}{@{}L{19mm}L{22mm}L{22mm}L{22mm}L{22mm}L{22mm}@{}}
  & \textbf{log-mel (ours)} & \textbf{patch (ours)} & HuBERT & TERA-20ms & ViT\\ \hr
-\hd{Input, token rate} & conv $4\times$, 40\,ms & $7{\times}16$ patches, 40\,ms & waveform, 7 convs, 20\,ms & log-mel pairs, 20\,ms & $16{\times}16$ patches\\ \hr
-\hd{Parameters, blocks} & 102.3M, $4{\times}1024$ & 101.5M, $4{\times}1024$ & 94.4M, $12{\times}768$ & 85.2M, $12{\times}768$ & 85.3--90.8M, $12{\times}768$\\
+\hd{Input, token rate} & conv $4\times$, 40\,ms & $7{\times}16$ patch, 40\,ms & wave, 7 convs, 20\,ms & log-mel pairs, 20\,ms & $16{\times}16$ patches\\
+\hd{Size, blocks} & 102.3M, $4{\times}1024$ & 101.5M, $4{\times}1024$ & 94.4M, $12{\times}768$ & 85.2M, $12{\times}768$ & 85--91M, $12{\times}768$\\
 \hd{LoRA, $r{=}8$--256} & 0.26--8.4M & 0.26--8.4M & 0.59--18.9M & 0.59--18.9M & 0.59--18.9M\\ \hr
-\end{tabular}}\par\vspace{0.8mm}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.615\textwidth}
-\fontsize{6.6}{9.1}\selectfont
-\pbox{greF}{greD}{\boxw}{\textbf{Training and testing.} The five encoders above differ in architecture but share
-their size class, data, step budget and recipe (AdamW, $3{\cdot}10^{-4}$, cosine schedule, bf16). Because each baseline
-trains 2.25 times as many adapter parameters at equal rank, a Conformer advantage cannot stem from a larger trainable
-budget. We trained 480 matched runs (5 encoders, 4 tasks, 8 capacities, 3 seeds) and fixed the analysis before seeds 1
-and 2: per task and Conformer, nine Welch tests with Holm correction against each baseline at head only, over the LoRA
-block and at full rank. Fourteen stalled runs were repeated with fresh seeds; all studies comprise 1,048 runs (about
-580 GPU-hours).}
-\end{column}
-\begin{column}{0.355\textwidth}
-\fontsize{6.6}{9.1}\selectfont
-\pbox{tealF}{tealD}{\boxw}{\textbf{Released materials.} The public repository contains the complete source code, with
-the scripts for training, inference and evaluation, and the best checkpoints. The weights of every run are public on
-Hugging Face, and the test sets are available as FLAC audio with labels on Google Drive, so every reported result can
-be reproduced. The links are on the last slide.}
-\end{column}
-\end{columns}
+\end{tabular}}\par\vspace{1.4mm}
+\lab{Training configuration} \hd{(identical for every encoder and capacity)}\par\vspace{0.5mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.2pt}{1.6pt}}%
+\begin{tabular}{@{}L{15mm}L{52mm}L{15mm}L{52mm}@{}}
+\hd{Optimiser} & AdamW, $\beta{=}(0.9, 0.999)$, no weight decay & \hd{LR schedule} & 500-step linear warm-up, cosine decay to 0\\
+\hd{Peak LR} & $3{\cdot}10^{-4}$ & \hd{Precision} & bf16 autocast; gradient-norm clip at 5\\
+\hd{LoRA} & $q,k,v,o$; $\alpha/r{=}4/\sqrt{r}$; dropout 0.05--0.1 & \hd{Selection} & best dev checkpoint; patience 20 evaluations\\
+\hd{Seeds} & 3 per cell, each with its own random $\Wz$ & \hd{Compute} & 1,048 runs, about 580 GPU-hours (12\,GB GPUs)\\ \hr
+\end{tabular}}\par\vspace{1.4mm}
+{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.2pt}{1.6pt}}%
+\begin{tabular}{@{}L{17mm}R{12mm}L{50mm}R{12mm}R{15mm}R{22mm}@{}}
+\hd{Task} & \hd{Steps} & \hd{Batch} & \hd{Epochs\textsuperscript{a}} & \hd{Eval every} & \hd{Run time\textsuperscript{a}, memory}\\ \hr
+Phoneme & 20,000 & 240\,s of audio (24k frames) & 12 & 1,000 & 1.2\,h, 4.8\,GB\\
+Speaker ID & 10,000 & 64 windows of 1.28\,s (32 speakers $\times$ 2) & 31 & 500 & 0.37\,h, 2.8\,GB\\
+Emotion & 5,000 & 48 clips (8 per emotion), up to 4\,s & 46 & 250 & 0.24\,h, 4.1\,GB\\
+Keywords & 10,000 & about 128 clips (12.8k frames) & 15 & 500 & 0.37\,h, 7.2\,GB\\ \hr
+\end{tabular}}\par\vspace{0.6mm}
+{\fontsize{6}{8.2}\selectfont\color{muted}\textsuperscript{a}Conformer runs: epochs completed in the step budget; median wall-clock time and peak GPU memory per run.\par}
 \end{frame}
 
 % ================================================================ 6 · RESULTS
@@ -385,34 +383,22 @@ Welch, Holm).\par}\vspace{1mm}
 \begin{frame}{Capacity buys place last; maps sit on the textbook cues}{Analysis}
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.48\textwidth}
-\lab{RQ2: phone representations, Conformers}\par\vspace{0.5mm}
-\resizebox{\linewidth}{!}{\input{fig_tsne_slides.tex}}\par\vspace{0.3mm}
-{\fontsize{5.8}{7.4}\selectfont\color{muted}\textcolor{cStop}{$\blacksquare$}~stops \textcolor{cAffr}{$\blacksquare$}~affricates
+\lab{RQ2: phone representations (t-SNE)}\par\vspace{0.5mm}
+\centering\resizebox{0.93\linewidth}{!}{\input{../paper/generated/fig_tsne.tex}}\par\vspace{0.3mm}
+{\raggedright\fontsize{5.8}{7.4}\selectfont\color{muted}\textcolor{cStop}{$\blacksquare$}~stops \textcolor{cAffr}{$\blacksquare$}~affricates
 \textcolor{cFric}{$\blacksquare$}~fricatives \textcolor{cNasal}{$\blacksquare$}~nasals \textcolor{cLiq}{$\blacksquare$}~liquids
-\textcolor{cGlide}{$\blacksquare$}~glides \textcolor{black!30}{$\blacksquare$}~vowels; corner: phone 10-NN (seed 0)\par}\vspace{0.8mm}
-{\fontsize{6.6}{9.1}\selectfont\setlength{\tabcolsep}{2.4pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.1pt}{1.5pt}}%
-\begin{tabular}{@{}L{20mm}R{7.4mm}R{7.4mm}R{7.4mm}R{7.4mm}R{7.4mm}@{}}
-\hd{log-mel, 10-NN} & \hd{chance} & \hd{head} & \hd{$r{=}8$} & \hd{$r{=}256$} & \hd{full}\\ \hr
-manner & .31 & .61 & .80 & .87 & .95\\
-place & .24 & .46 & \textbf{.70} & .82 & .95\\
-voicing & .59 & .73 & .85 & .88 & .96\\ \hr
-\end{tabular}}\par\vspace{0.9mm}
-{\fontsize{6.6}{9.1}\selectfont\raggedright From $r{=}8$ on, the segments group by manner, but phones separate
-only at full rank. In the table, manner (.80) and voicing (.85) at $r{=}8$ lie within .15 and .11 of their full-rank
-accuracy, whereas place (.70) stays .26 below and gains most from further capacity. Low-rank training thus captures
-manner and voicing first and place last, as H2 predicts.\enspace\chip{cWin}{H2 supported}\par}
+\textcolor{cGlide}{$\blacksquare$}~glides \textcolor{black!30}{$\blacksquare$}~vowels; corner: phone 10-NN\par}\vspace{1.4mm}
+\raggedright{\fontsize{6.6}{9.2}\selectfont From $r{=}8$, phones cluster by manner (colour); place lags most (10-NN
+.70 vs.\ .95 at full rank): capacity buys place last.\par}\vspace{1.4mm}
+\chip{cWin}{H2 supported}
 \end{column}
 \begin{column}{0.49\textwidth}
 \lab{RQ5: average HiResCAM maps, log-mel Conformer}\par\vspace{0.5mm}
 {\renewcommand{\tiny}{\fontsize{5}{7}\selectfont}\pgfplotsset{every axis title/.append style={yshift=0.9ex}}%
-\centering\resizebox{0.95\linewidth}{!}{\input{fig_cam_lm_slides.tex}}\par}\vspace{0.6mm}
-{\fontsize{6.6}{9.1}\selectfont\raggedright From head only on, the maps put the evidence for /s/ at 4--8\,kHz and
-for /m/ below 0.5\,kHz, inside the segment (dashed), although the input (grey) spans all bands.
-For /s z/, the head-only map gives the 4--8\,kHz band 4.96 times its share averaged over all phones, against 1.76 times
-for the frozen front end's activation alone; since this control keeps the front end but drops the learned gradient,
-the excess must be learned. The factor is 1.3--2.8 across groups and models, and 28--44\% of each map lies inside
-the phone (activation: 3\%). Low-capacity models thus rely on textbook cues, not on the front end's imprint,
-supporting H5 (only /iy/ peaks at F1).\enspace\chip{cWin}{H5 supported}\par}
+\centering\resizebox{0.95\linewidth}{!}{\input{fig_cam_lm_slides.tex}}\par}\vspace{1.6mm}
+\raggedright{\fontsize{6.6}{9.2}\selectfont Even head-only maps sit in the cue bands (/s/ 4--8\,kHz): 4.96$\times$
+vs.\ 1.76$\times$ for the front end alone, so cue use is learned.\par}\vspace{1.4mm}
+\chip{cWin}{H5 supported}
 \end{column}
 \end{columns}
 \end{frame}
