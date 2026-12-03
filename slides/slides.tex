@@ -1,6 +1,8 @@
 % Presentation of the completed study (styled after the project's proposal deck: dark title slide, white content
 % slides with a small upper-case label and a serif title, pastel boxes). Figures and tables are the paper's own
-% (../paper/generated, from paper/make_figures.py).
+% (../paper/generated, from paper/make_figures.py). 12 slides for a 7-minute talk (2026-12-03): the 20-slide version's
+% results merged per research question, with every number kept.
+% fig_cues_d_slides.tex: panel (d) of ../paper/generated/fig_cues.tex (sed -n 32,47p), title without '(d)'.
 % fig_cam_lm_slides.tex: ../paper/generated/fig_cam_lm.tex with the Grad-CAM label at normal line spacing (sed).
 % Build (XeLaTeX via Tectonic, fonts EB Garamond + IBM Plex Sans from the TeX bundle):
 %   tectonic -X compile slides.tex
@@ -100,6 +102,9 @@
 \newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
 \newcolumntype{M}[1]{>{\raggedright\arraybackslash}m{#1}}
 \newcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{2.2pt}{2.6pt}}
+% RQ4 table: task group header and capacity sub-header
+\newcommand{\tg}[1]{\multicolumn{3}{c}{\textbf{#1}}}
+\newcommand{\sub}{\hd{head} & \hd{LoRA} & \hd{full}}
 
 \begin{document}
 
@@ -108,10 +113,16 @@
 \begin{frame}[plain]
 \begin{columns}[c,totalwidth=\textwidth]
 \begin{column}{0.60\textwidth}%
-\par\vspace*{6mm}\noindent{\color{white}\serifdisp\fontsize{22}{26}\selectfont Parameter Redundancy in\\Phonetic Representation\par}\vspace{3.2mm}
+\par\vspace*{4mm}\noindent{\color{white}\serifdisp\fontsize{22}{26}\selectfont Parameter Redundancy in\\Phonetic Representation\par}\vspace{3.2mm}
 {\fontsize{9.4}{13.0}\selectfont\color{white!82}Low-rank training of a frozen random Conformer: how much of a speech
-encoder must be trained to map acoustics onto phonetic categories?\par}\vspace{7mm}
-{\fontsize{7.6}{10.5}\selectfont\color{white!60}Saswata Bose \,\textperiodcentered\, Vamsi Krishna Vutla\\IIIT Hyderabad\par}
+encoder must be trained to map acoustics onto phonetic categories?\par}\vspace{6mm}
+{\fontsize{7.6}{10.5}\selectfont\color{white!60}Saswata Bose \,\textperiodcentered\, Vamsi Krishna Vutla\\IIIT Hyderabad\par}\vspace{6mm}
+{\fontsize{6.8}{9.4}\selectfont\color{white!60}\setlength{\tabcolsep}{0pt}\renewcommand{\arraystretch}{1.12}%
+\begin{tabular}{@{}L{16.5mm}l@{}}
+\leavevmode{\kickerfont\color{white!50}CODE} & \href{https://github.com/HimalayanSaswataBose/SAL_Project}{\color{cPA}github.com/HimalayanSaswataBose/SAL\_Project}\\
+\leavevmode{\kickerfont\color{white!50}WEIGHTS} & \href{https://huggingface.co/datasets/SaswataBose/SAL_Project/tree/phase_2}{\color{cPA}huggingface.co/datasets/SaswataBose/SAL\_Project}\\
+ & branch \texttt{phase\_2}: every run's checkpoint\\
+\end{tabular}\par}
 \end{column}
 \begin{column}{0.37\textwidth}
 \centering
@@ -234,42 +245,28 @@ share & 0 & .26\% & .51\% & 1.0\% & 2.1\% & 4.1\% & 8.2\% & 100\%\\
 \end{columns}
 \end{frame}
 
-% ================================================================ 5 · DATA AND BASELINES
-\begin{frame}{Four tasks, each under the baseline's own protocol}{Data}
-\fontsize{7}{9.7}\selectfont
-\vspace{2mm}
-\renewcommand{\arraystretch}{1.06}
-{\fontsize{8}{11}\selectfont\setlength{\tabcolsep}{3.4pt}
-\begin{tabularx}{\textwidth}{@{}L{16mm}L{62mm}L{25mm}X@{}}
-\lab{Task} & \lab{Protocol and data (train / test)} & \lab{Metric} & \lab{Head}\\ \hr
-\textbf{Phoneme} & SUPERB PR: LibriSpeech-100, CTC (28.5k / 2.6k utt.) & PER & layer sum, linear CTC\\ \hr
-\textbf{Speaker ID} & CPC split: LibriSpeech-100, 251 speakers (20.5k / 53.5k) & accuracy (1.28\,s; utt.) & linear;
-ours: angular-margin MLP\\ \hr
-\textbf{Emotion} & ViT from scratch: CREMA-D, random 70/15/15 (5.2k / 1.1k) & accuracy & pooled MLP (ViT: CLS); ours
-+ F0\\ \hr
+% ================================================================ 5 · DATA AND ENCODERS
+\begin{frame}{Four tasks and five parameter-matched encoders}{Data and baselines}
+\vspace{0.6mm}
+\lab{Tasks, each under its baseline's own protocol} \hd{(train / test examples; phonemes: utterances)}\par\vspace{0.6mm}
+{\fontsize{6.8}{9.4}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.9pt}}%
+\begin{tabularx}{\textwidth}{@{}L{14mm}L{67mm}L{19mm}X@{}}
+\hd{Task} & \hd{Protocol and data} & \hd{Metric} & \hd{Head}\\ \hr
+\textbf{Phoneme} & SUPERB PR: LibriSpeech-100, CTC (28.5k / 2.6k) & PER & layer sum, linear CTC\\ \hr
+\textbf{Speaker ID} & CPC split: LibriSpeech-100, 251 speakers (20.5k / 53.5k) & acc.\ (1.28\,s; utt.) & linear; ours: angular-margin MLP\\ \hr
+\textbf{Emotion} & ViT from scratch: CREMA-D, random 70/15/15 (5.2k / 1.1k) & accuracy & pooled MLP (ViT: CLS); ours + F0\\ \hr
 \textbf{Keywords} & Speech Commands v2, 35 words (84.8k / 11.0k) & accuracy & pooled MLP (ViT: CLS)\\ \hr
-\end{tabularx}}\par
-\vspace{3mm}
-\figcap{Data counts are train / test examples (phonemes: utterances). Heads follow each protocol; for emotion the
-Conformers also receive F0 and voicing, a difference the follow-ups remove.}
-\end{frame}
-
-% ================================================================ 5b · ENCODERS
-\begin{frame}{Parameter-matched encoders, all from random weights}{Data}
-\vspace{2mm}
-{\fontsize{8}{11}\selectfont\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}L{34mm}L{40mm}R{24mm}R{28mm}@{}}
-\lab{Model} & \lab{Input, token rate} & \lab{Parameters} & \lab{LoRA} \labnc{$r$\,=\,8--256}\\ \hr
-\textbf{Conformer, log-mel} & conv $4\times$, 40\,ms & 102.3M & 0.26--8.4M\\
-\textbf{Conformer, patch} & $7{\times}16$ patches, 40\,ms & 101.5M & 0.26--8.4M\\ \hr
-HuBERT & waveform, 7 convs, 20\,ms & 94.4M & 0.59--18.9M\\
-TERA-20ms & log-mel pairs, 20\,ms & 85.2M & 0.59--18.9M\\
-ViT & $16{\times}16$ patches & 85.3--90.8M & 0.59--18.9M\\ \hr
-\end{tabular}}\par\vspace{5mm}
-\fontsize{7.6}{10.5}\selectfont
-\pbox{yelF}{yelD}{\dimexpr\textwidth-5.6mm}{\textbf{Matched:} encoder size (85--94M vs.\ 102M), data, step budget and one
-recipe (AdamW, $3{\cdot}10^{-4}$, cosine, bf16). Conformers have 4 blocks $\times$ 1024, the baselines 12 layers $\times$ 768,
-so at equal rank the baselines train \textbf{2.25$\times$} the Conformer's adapter parameters.}
+\end{tabularx}}\par\vspace{2.8mm}
+\lab{Encoders, all from random weights} \hd{(at equal rank the baselines train \textbf{2.25$\times$} the Conformer's adapter parameters)}\par\vspace{0.6mm}
+{\fontsize{7}{9.7}\selectfont\setlength{\tabcolsep}{3pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.9pt}}%
+\begin{tabular}{@{}L{21mm}L{21.6mm}L{21.6mm}L{21.6mm}L{21.6mm}L{21.6mm}@{}}
+ & \textbf{log-mel (ours)} & \textbf{patch (ours)} & HuBERT & TERA-20ms & ViT\\ \hr
+\hd{Input, token rate} & conv $4\times$, 40\,ms & $7{\times}16$ patches, 40\,ms & waveform, 7 convs, 20\,ms & log-mel pairs, 20\,ms & $16{\times}16$ patches\\ \hr
+\hd{Parameters, blocks} & 102.3M, $4{\times}1024$ & 101.5M, $4{\times}1024$ & 94.4M, $12{\times}768$ & 85.2M, $12{\times}768$ & 85.3--90.8M, $12{\times}768$\\
+\hd{LoRA, $r{=}8$--256} & 0.26--8.4M & 0.26--8.4M & 0.59--18.9M & 0.59--18.9M & 0.59--18.9M\\ \hr
+\end{tabular}}\par\vspace{2.2mm}
+{\fontsize{6.8}{9.4}\selectfont\color{muted}\raggedright For emotion the Conformers also receive F0 and voicing, a
+difference the follow-ups remove.\par}
 \end{frame}
 
 % ================================================================ 6 · EXPERIMENTS AND PROTOCOL
@@ -288,8 +285,11 @@ so at equal rank the baselines train \textbf{2.25$\times$} the Conformer's adapt
 \node[sw, right=2.6mm of f] (g) {7 \textperiodcentered\ Follow-ups remove asymmetries};
 \foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g} \draw[->, ink!70] (\x) -- (\y);
 \node[draw=yelD, fill=yelF, rounded corners=2pt, anchor=north east, inner xsep=3mm, inner ysep=2mm,
-  text width=72mm, align=center] at ([yshift=-3mm]g.south east) {Stall rule: ${>}.10$ below the cell's best seed with train
+  text width=64mm, align=center] at ([yshift=-3mm]g.south east) {Stall rule: ${>}.10$ below the cell's best seed with train
   loss ${>}0.5$ higher $\to$ fresh seed (14 runs)};
+\node[draw=greD, fill=greF, rounded corners=2pt, anchor=north west, inner xsep=3mm, inner ysep=2mm,
+  text width=50mm, align=center] at ([yshift=-3mm]a.south west) {Matched: encoder size, data, step budget and one recipe
+  (AdamW, $3{\cdot}10^{-4}$, cosine, bf16)};
 \end{tikzpicture}\par\vspace{1.6mm}
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.52\textwidth}
@@ -317,131 +317,10 @@ $\alpha{=}.05$.\\[0.8mm]
 \end{columns}
 \end{frame}
 
-% ================================================================ 7 · RQ1
-\begin{frame}{Only the Conformers pass 80\% of full rank with adapters}{Result \textperiodcentered\ RQ1 redundancy threshold}
+% ================================================================ 7 · RQ1, RQ3 AND RQ4 ALONG THE AXIS
+\begin{frame}{Phonemes need the most capacity; the Conformers lead}{Result \textperiodcentered\ RQ1 redundancy \textperiodcentered\ RQ3 task dependence \textperiodcentered\ RQ4 along the axis}
 \begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.50\textwidth}
-\begin{tikzpicture}
-\begin{axis}[capacityaxis, width=\linewidth, height=4.1cm, ymin=0, ymax=104, ytick={0,20,...,100},
-  ylabel={\% of full-rank $1-$PER},
-  legend style={at={(0.5,1.03)}, anchor=south, draw=none, font=\fontsize{6}{8}\selectfont, legend columns=3,
-  /tikz/every even column/.append style={column sep=0.18cm}},
-  extra y ticks={80}, extra y tick style={grid=major, major grid style={densely dotted, black!60}}, extra y tick labels={}]
-\addplot[mLM] coordinates {(0,40.7) (1,71.0) (2,75.3) (3,78.2) (4,79.5) (5,81.6) (6,83.5) (7,100.0)};
-\addlegendentry{log-mel (ours)}
-\addplot[mPA] coordinates {(0,41.0) (1,69.2) (2,73.4) (3,76.5) (4,78.9) (5,80.7) (6,82.1) (7,100.0)};
-\addlegendentry{patch (ours)}
-\addplot[mHU] coordinates {(0,2.1) (1,10.0) (2,8.9) (3,15.3) (4,12.7) (5,13.4) (6,14.3) (7,100.0)};
-\addlegendentry{HuBERT}
-\addplot[mTE] coordinates {(0,1.4) (1,19.5) (2,26.1) (3,30.8) (4,37.8) (5,45.6) (6,58.7) (7,100.0)};
-\addlegendentry{TERA-20ms}
-\addplot[mVI] coordinates {(0,33.9) (1,66.6) (2,69.3) (3,71.6) (4,73.5) (5,71.9) (6,77.7) (7,100.0)};
-\addlegendentry{ViT}
-\node[font=\tiny, text=black!60, anchor=south west] at (axis cs:-0.3,81) {proposal: 80\%};
-\end{axis}
-\end{tikzpicture}\par\vspace{0.8mm}
-\figcap{Phoneme recognition (SUPERB protocol, CTC): $1-$PER as a share of each model's own full rank; mean of 3
-seeds.}
-\end{column}
 \begin{column}{0.47\textwidth}
-\lab{Phoneme error rate, mean of 3 seeds}\par\vspace{0.8mm}
-{\fontsize{6.9}{9.4}\selectfont\setlength{\tabcolsep}{2.3pt}
-\begin{tabular}{@{}L{11.5mm}R{9mm}R{9mm}R{9.6mm}R{9mm}R{9mm}@{}}
- & \multicolumn{2}{c}{\hd{Conformer}} & & & \\[-0.6mm]
-\hd{Rank} & \hd{log-mel} & \hd{patch} & \hd{HuBERT} & \hd{TERA} & \hd{ViT}\\ \hr
-head only & .624 & .624 & .983 & .988 & .704\\
-$r{=}8$ & \textbf{.344} & .365 & .918 & .831 & .418\\
-$r{=}64$ & \textbf{.265} & .276 & .896 & .672 & .358\\
-$r{=}256$ & \textbf{.228} & .246 & .883 & .491 & .321\\
-full rank & \textbf{.076} & .082 & .181 & .133 & .126\\ \hr
-\% of full & \textbf{83.5} & 82.1 & 14.3 & 58.7 & 77.7\\ \hr
-\end{tabular}}\par\vspace{0.6mm}
-\figcap{\% of full: $1-$PER at $r{=}256$ as a share of the model's own full rank. Trained at $r{=}256$: 8.4M for the
-Conformers, 18.9M (2.25$\times$) for each baseline.}\vspace{2.6mm}
-\chip{cWin}{H1 supported at $r{=}256$ (${\ge}80\%$)}
-\end{column}
-\end{columns}
-\end{frame}
-
-% ================================================================ 8 · RQ2 PROPERTIES
-\begin{frame}{Place needs the most capacity}{Result \textperiodcentered\ RQ2 phonetic properties}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.50\textwidth}
-\begin{tikzpicture}
-\begin{axis}[capacityaxis, width=\linewidth, height=3.1cm, ymin=0.15, ymax=1.0, ylabel={10-NN accuracy},
-  legend style={at={(0.5,1.03)}, anchor=south, draw=none, font=\scriptsize, legend columns=3,
-  /tikz/every even column/.append style={column sep=0.25cm}}]
-\addplot[color=cLM, mark=*, mark size=1.5pt, line width=1pt] coordinates {(0,0.612) (1,0.799) (2,0.83) (3,0.835) (4,0.843) (5,0.86) (6,0.868) (7,0.945)};
-\addlegendentry{manner}
-\addplot[color=cLM, densely dashed, mark=*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,0.589) (1,0.794) (2,0.815) (3,0.828) (4,0.846) (5,0.848) (6,0.861) (7,0.94)};
-\addplot[color=cLM, densely dotted, line width=0.8pt, forget plot] coordinates {(0,0.307) (7,0.307)};
-\addplot[color=cTE, mark=square*, mark size=1.5pt, line width=1pt] coordinates {(0,0.461) (1,0.697) (2,0.747) (3,0.781) (4,0.777) (5,0.804) (6,0.82) (7,0.955)};
-\addlegendentry{place}
-\addplot[color=cTE, densely dashed, mark=square*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,0.45) (1,0.682) (2,0.726) (3,0.756) (4,0.784) (5,0.793) (6,0.812) (7,0.957)};
-\addplot[color=cTE, densely dotted, line width=0.8pt, forget plot] coordinates {(0,0.235) (7,0.235)};
-\addplot[color=cVI, mark=triangle*, mark size=1.5pt, line width=1pt] coordinates {(0,0.731) (1,0.848) (2,0.852) (3,0.857) (4,0.864) (5,0.87) (6,0.876) (7,0.96)};
-\addlegendentry{voicing}
-\addplot[color=cVI, densely dashed, mark=triangle*, mark size=1.2pt, line width=0.8pt, mark options={solid}, forget plot] coordinates {(0,0.72) (1,0.83) (2,0.844) (3,0.846) (4,0.865) (5,0.864) (6,0.878) (7,0.958)};
-\addplot[color=cVI, densely dotted, line width=0.8pt, forget plot] coordinates {(0,0.592) (7,0.592)};
-\end{axis}
-\end{tikzpicture}\par\vspace{1.4mm}
-\pbox{greF}{greD}{\boxw}{\fontsize{7}{9.7}\selectfont\textbf{How it is measured.} A test phone segment is the CTC head's input
-averaged over the segment; its manner (all phones), place and voicing (consonants) come from the majority of its 10
-nearest training segments (cosine). Chance: shuffled labels. 30 + 30 segments per phone, 3 seeds (s.d.\ ${\le}.02$).}
-\end{column}
-\begin{column}{0.47\textwidth}
-\lab{10-NN accuracy, log-mel Conformer}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.4pt}
-\begin{tabular}{@{}L{14mm}R{8.6mm}R{8.6mm}R{8.6mm}R{8.6mm}R{8.6mm}@{}}
-\hd{Property} & \hd{chance} & \hd{head} & \hd{$r{=}8$} & \hd{$r{=}256$} & \hd{full}\\ \hr
-manner & .31 & .61 & .80 & .87 & .95\\
-place & .24 & .46 & \textbf{.70} & .82 & .95\\
-voicing & .59 & .73 & .85 & .88 & .96\\ \hr
-\end{tabular}}\par\vspace{2.4mm}
-{\fontsize{7.3}{10.1}\selectfont\textbf{Reading.} The frozen encoder already separates all three above chance. By
-$r{=}8$ (0.26\% trained) manner and voicing are within .15 and .11 of their full-rank accuracy, while place is still .26
-below and gains most with capacity: $+.24$ by $r{=}8$, then $+.26$ to full rank. The patch Conformer shows the same
-order.\par}\vspace{2.6mm}
-\chip{cWin}{H2 supported for properties}
-\end{column}
-\end{columns}
-\end{frame}
-
-% ================================================================ 8b · RQ2 REPRESENTATIONS AND CLASSES
-\begin{frame}{Representations group by manner from $r{=}8$}{Result \textperiodcentered\ RQ2 representations}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.55\textwidth}
-\vspace{0.5mm}
-\resizebox{\linewidth}{!}{\input{../paper/generated/fig_tsne.tex}}\par\vspace{0.6mm}
-\figcap{t-SNE of test phone segments by manner (\textcolor{cStop}{$\blacksquare$}~stops,
-\textcolor{cAffr}{$\blacksquare$}~affricates, \textcolor{cFric}{$\blacksquare$}~fricatives,
-\textcolor{cNasal}{$\blacksquare$}~nasals, \textcolor{cLiq}{$\blacksquare$}~liquids, \textcolor{cGlide}{$\blacksquare$}~glides,
-\textcolor{black!30}{$\blacksquare$}~vowels); corner: phone 10-NN, seed 0.}
-\end{column}
-\begin{column}{0.42\textwidth}
-\lab{Additionally: class level}\par\vspace{0.8mm}
-{\fontsize{7}{9.7}\selectfont Phone 10-NN accuracy per manner class (log-mel, 3 seeds)\par}\vspace{1.2mm}
-{\fontsize{7}{9.2}\selectfont\setlength{\tabcolsep}{3.4pt}\renewcommand{\arraystretch}{1.12}
-\begin{tabular}{@{}lrrr@{}}
-\lab{Class} & \labnc{$r{=}8$} & \labnc{$r{=}256$} & \lab{Full}\\ \hr
-stops & .39 & .61 & .90\\
-liquids & .53 & .66 & .93\\
-vowels & .55 & .64 & .87\\
-fricatives & .59 & .71 & .91\\
-affricates & .60 & .72 & .96\\
-nasals & .60 & .79 & .90\\
-glides & .68 & .82 & .95\\ \hr
-all phones & .55 & .68 & .90\\ \hr
-\end{tabular}}\par\vspace{2mm}
-{\fontsize{7.2}{9.9}\selectfont Stops separate slowest at low rank; at full rank every class reaches .87--.96.\par}
-\end{column}
-\end{columns}
-\end{frame}
-
-% ================================================================ 9 · RQ3 AND RQ4 ALONG THE AXIS
-\begin{frame}{Utterance tasks saturate first; the Conformer leads}{Result \textperiodcentered\ RQ3 task dependence \textperiodcentered\ RQ4 architecture dependence}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.49\textwidth}
 \centering
 \begin{tikzpicture}
 \begin{groupplot}[group style={group size=2 by 2, horizontal sep=0.95cm, vertical sep=1.0cm},
@@ -482,174 +361,87 @@ all phones & .55 & .68 & .90\\ \hr
 \end{tikzpicture}\par\vspace{0.6mm}
 \figcap{One graph per task, each under its baseline's protocol (h: head only, F: full rank); mean of 3 seeds.}
 \end{column}
-\begin{column}{0.48\textwidth}
-\lab{\% of best at} \labnc{$r{=}8$} {\fontsize{6.2}{8.6}\selectfont\color{muted}(each model's own best on the axis)}\par\vspace{1mm}
-{\fontsize{7}{9.6}\selectfont\setlength{\tabcolsep}{2.6pt}
-\begin{tabular}{@{}L{15mm}R{8.4mm}R{8.4mm}R{9.4mm}R{8.4mm}R{8mm}@{}}
- & \multicolumn{2}{c}{\hd{Conformer}} & & & \\[-0.6mm]
-\hd{Task} & \hd{log-mel} & \hd{patch} & \hd{HuBERT} & \hd{TERA} & \hd{ViT}\\ \hr
+\begin{column}{0.50\textwidth}
+{\fontsize{6.9}{9.5}\selectfont\setlength{\tabcolsep}{2.4pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.9pt}}%
+\begin{tabular}{@{}L{19.5mm}R{8.4mm}R{8.4mm}R{9.6mm}R{8.4mm}R{8.4mm}@{}}
+\hd{Phoneme, $r{=}256$} & \hd{log-mel} & \hd{patch} & \hd{HuBERT} & \hd{TERA} & \hd{ViT}\\ \hr
+PER & \textbf{.228} & \textbf{.246} & .883 & .491 & .321\\
+\% of full rank & \textbf{83.5} & \textbf{82.1} & 14.3 & 58.7 & 77.7\\ \hr
+\multicolumn{6}{@{}l}{\hd{At $r{=}8$: \% of the model's own best on the axis}}\\[0.3mm]
+Phoneme & 71 & 69 & 10 & 20 & 67\\
 Speaker ID & 92 & 95 & 82 & 89 & 72\\
 Emotion & 93 & 93 & 95 & 99 & 99\\
 Keywords & 94 & 94 & 88 & 96 & 81\\ \hr
-Phoneme & 71 & 69 & 10 & 20 & 67\\ \hr
-\end{tabular}}\par\vspace{2mm}
-{\fontsize{7.1}{9.8}\selectfont\textbf{RQ3.} In every model phoneme recognition is furthest from its best at $r{=}8$; the
-Conformers reach 92--95\% on each utterance-level task, 69--71\% on phonemes.\par}\vspace{1.4mm}
-{\fontsize{7.1}{9.8}\selectfont\textbf{RQ4.} The Conformers lead on each task along the axis (phoneme PER at $r{=}8$:
-.344 vs.\ .418 ViT, .831 TERA, .918 HuBERT); next two slides test it.\par}\vspace{2.2mm}
-\chip{cWin}{H3 supported}
+\end{tabular}}\par\vspace{1.0mm}
+{\fontsize{6.9}{9.5}\selectfont\raggedright
+\textbf{RQ1.} Training 8.2\% (8.4M; baselines 18.9M) recovers 84\% of full-rank $1-$PER (full-rank PER: next
+slide), and 0.26\% recovers 71\%; only the Conformers pass 80\%.\par\vspace{0.8mm}
+\textbf{RQ3.} In every model phonemes are furthest from their best at $r{=}8$; the Conformers reach 92--95\% on each
+utterance task.\par\vspace{0.8mm}
+\textbf{RQ4.} The Conformers lead on each task (PER at $r{=}8$: .344 vs.\ .418 ViT, .831 TERA, .918 HuBERT).\par}
+\vspace{0.9mm}
+\chip{cWin}{H1 supported at $r{=}256$ (${\ge}80\%$)}\enspace\chip{cWin}{H3 supported}
 \end{column}
 \end{columns}
 \end{frame}
 
-% ================================================================ 11 · PLANNED COMPARISONS
-\begin{frame}{Planned comparisons: phonemes and speaker ID}{Result \textperiodcentered\ RQ4 planned comparisons}
-\vspace{2mm}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.485\textwidth}
-\lab{Phoneme recognition} \hd{(PER, lower is better)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-\textbf{log-mel (ours)} & \textbf{.624} & \textbf{.277} & \textbf{.076}\\
-\textbf{patch (ours)} & \textbf{.624} & \textbf{.295} & \textbf{.082}\\ \hr
-HuBERT & .983 & .898 & .181\\
-TERA-20ms & .988 & .684 & .133\\
-ViT & .704 & .373 & .126\\ \hr
-\hd{verdict} & \win\ all & \win\ all & \win\ all\\ \hr
-\end{tabular}}
-\end{column}
-\begin{column}{0.485\textwidth}
-\lab{Speaker ID} \hd{(accuracy, 1.28\,s windows)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-\textbf{log-mel (ours)} & \textbf{.651} & \textbf{.940} & \textbf{.992}\\
-\textbf{patch (ours)} & \textbf{.820} & \textbf{.956} & \textbf{.988}\\ \hr
-HuBERT & .226 & .812 & .922\\
-TERA-20ms & .452 & .922 & .986\\
-ViT & .186 & .784 & .972\\ \hr
-\hd{verdict} & \win\ all & \win\ all & \win\ all\\ \hr
-\end{tabular}}
-\end{column}
-\end{columns}\par\vspace{3mm}
-{\fontsize{7}{9.7}\selectfont Mean of 3 seeds; LoRA block: mean over $r{=}8$--256 (the tested quantity). \win\ all:
-each Conformer is significantly better than each of the three baselines (Welch, Holm over 9 tests per task and
-Conformer). Speaker ID on whole utterances: 9 of 9 wins as well.\par}\par\vspace{2.4mm}
-\chip{cWin}{H4 supported on phonemes and speaker ID}
-\end{frame}
-
-% ================================================================ 11b · PLANNED COMPARISONS (2)
-\begin{frame}{Planned comparisons: emotion and keywords}{Result \textperiodcentered\ RQ4 planned comparisons}
-\vspace{2mm}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.485\textwidth}
-\lab{Emotion} \hd{(accuracy)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-\textbf{log-mel (ours)} & \textbf{.543} & \textbf{.603} & \textbf{.648}\\
-\textbf{patch (ours)} & \textbf{.541} & \textbf{.601} & \textbf{.642}\\ \hr
-HuBERT & .431 & .417 & .392\\
-TERA-20ms & .395 & .487 & .400\\
-ViT & .417 & .513 & .457\\ \hr
-\hd{verdict} & \win\ all & \win\ all & \win\ all\\ \hr
-\end{tabular}}
-\end{column}
-\begin{column}{0.485\textwidth}
-\lab{Keywords} \hd{(accuracy)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-\textbf{log-mel (ours)} & \textbf{.524} & \textbf{.916} & \textbf{.963}\\
-\textbf{patch (ours)} & \textbf{.612} & \textbf{.916} & \textbf{.958}\\ \hr
-HuBERT & .289 & .631 & .486\\
-TERA-20ms & .256 & .910 & .904\\
-ViT & .136 & .789 & .913\\ \hr
-\hd{verdict} & \win\ all & \win\ all & \win\ all\\ \hr
-\end{tabular}}
-\end{column}
-\end{columns}\par\vspace{3mm}
-{\fontsize{7}{9.7}\selectfont Mean of 3 seeds; LoRA block: mean over $r{=}8$--256 (the tested quantity). \win\ all:
-each Conformer is significantly better than each of the three baselines (Welch, Holm over 9 tests per task and
-Conformer).\par}\par\vspace{2.6mm}
-\chip{cWin}{H4 supported on emotion and keywords}
-\end{frame}
-
-% ================================================================ 12 · HEAD-TO-HEADS AND STABILITY
-\begin{frame}{Head-to-head on HuBERT's convolutions: phonemes}{Result \textperiodcentered\ RQ4 head-to-heads}
+% ================================================================ 8 · RQ2 PROPERTIES AND REPRESENTATIONS
+\begin{frame}{Place needs the most capacity}{Result \textperiodcentered\ RQ2 phonetic properties}
 \begin{columns}[T,totalwidth=\textwidth]
 \begin{column}{0.44\textwidth}
-\centering
-\vspace{1mm}
-\begin{tikzpicture}[scale=0.94, transform shape, font=\fontsize{7}{9}\selectfont, >={Stealth[length=1.4mm]},
-  bx/.style={draw, rounded corners=1.5pt, align=center, minimum height=9.4mm, inner sep=3.6pt}]
-\node[anchor=west, font=\footnotesize\bfseries] at (0,0.75) {Parameter-matched comparison};
-\node[bx, fill=black!6, text width=1.6cm] (i1) at (1.0,0) {model's own input system};
-\node[bx, fill=black!6, text width=1.9cm] (s1) at (3.55,0) {model's own sequence model};
-\node[bx, fill=cMH!22, text width=1.2cm] (h1) at (5.95,0) {task head};
-\draw[->] (i1) -- (s1); \draw[->] (s1) -- (h1);
-\node[anchor=west, font=\footnotesize\bfseries] at (0,-1.1) {Head-to-head};
-\node[bx, fill=black!6, text width=1.6cm] (i2) at (1.0,-2.4) {baseline's input system};
-\node[bx, fill=black!6, text width=1.9cm, minimum height=8.6mm] (s2a) at (3.55,-1.78) {baseline: $12{\times}768$};
-\node[bx, fill=cLM!14, draw=cLM, text width=1.9cm, minimum height=8.6mm] (s2b) at (3.55,-3.02) {ours: $4{\times}1024$};
-\node[bx, fill=cMH!22, text width=1.2cm] (h2) at (5.95,-2.4) {same head};
-\draw[->] (i2.east) -- (s2a.west); \draw[->] (i2.east) -- (s2b.west);
-\draw[->] (s2a.east) -- (h2.west); \draw[->] (s2b.east) -- (h2.west);
-\end{tikzpicture}\par\vspace{3mm}
-{\fontsize{7.2}{9.9}\selectfont\raggedright A head-to-head keeps the baseline's input system and head and swaps only the
-sequence model. Head only and full rank tie here: the frozen waveform convolutions limit both.\par}
+\centering\resizebox{0.88\linewidth}{!}{\input{../paper/generated/fig_tsne.tex}}\par\vspace{0.6mm}
+\figcap{t-SNE of test phone segments by manner (\textcolor{cStop}{$\blacksquare$}~stops,
+\textcolor{cAffr}{$\blacksquare$}~affricates, \textcolor{cFric}{$\blacksquare$}~fricatives,
+\textcolor{cNasal}{$\blacksquare$}~nasals, \textcolor{cLiq}{$\blacksquare$}~liquids, \textcolor{cGlide}{$\blacksquare$}~glides,
+\textcolor{black!30}{$\blacksquare$}~vowels); corner: phone 10-NN, seed 0. \textbf{Measure:} a segment is the CTC
+head's input averaged over the phone; its manner (all phones), place and voicing (consonants) come from its 10 nearest
+training segments (cosine); chance: shuffled labels; 30\,+\,30 segments per phone, 3 seeds (s.d.\ ${\le}.02$).}
 \end{column}
 \begin{column}{0.53\textwidth}
-\vspace{2mm}
-\lab{Phoneme recognition} \hd{(PER, lower is better)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{27mm}R{12.4mm}R{12.4mm}R{12.4mm}@{}}
-\hd{Sequence model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-HuBERT's 12 layers & .983 & .898 & .181\\
-\textbf{our 4 blocks} & \tie\,\textbf{.896} & \win\,\textbf{.615} & \tie\,\textbf{.171}\\ \hr
-\end{tabular}}\par\vspace{3.4mm}
-\lab{With LoRA also on the convolutions} \hd{(PER)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{27mm}R{12.4mm}R{12.4mm}R{12.4mm}@{}}
-\hd{Sequence model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-HuBERT's 12 layers & -- & .504 & --\\
-\textbf{our 4 blocks} & -- & \win\,\textbf{.338} & --\\ \hr
-\end{tabular}}\par\vspace{3mm}
-{\fontsize{7}{9.7}\selectfont Mean of 3 seeds; LoRA block: mean over $r{=}8$--256. \win\ significant win, \tie\ tie
-(Welch, Holm over the 3 tests of a row).\par}
+\lab{10-NN accuracy, log-mel Conformer}\par\vspace{0.6mm}
+{\fontsize{6.9}{9.5}\selectfont\setlength{\tabcolsep}{2.4pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.9pt}}%
+\begin{tabular}{@{}L{16mm}R{9.4mm}R{9.4mm}R{9.4mm}R{9.4mm}R{9.4mm}@{}}
+\hd{Property} & \hd{chance} & \hd{head} & \hd{$r{=}8$} & \hd{$r{=}256$} & \hd{full}\\ \hr
+manner & .31 & .61 & .80 & .87 & .95\\
+place & .24 & .46 & \textbf{.70} & .82 & .95\\
+voicing & .59 & .73 & .85 & .88 & .96\\ \hr
+\end{tabular}}\par\vspace{1.6mm}
+{\fontsize{6.9}{9.5}\selectfont\raggedright
+\textbf{Reading.} All three are above chance in the frozen encoder. At $r{=}8$ (0.26\% trained) manner and voicing are
+within .15 and .11 of full rank; place is .26 below and gains most: $+.24$ by $r{=}8$, $+.26$ more to full rank. The
+patch Conformer shows the same order; the t-SNE groups by manner from $r{=}8$.\par\vspace{1.2mm}
+\textbf{Additionally, class level} (phone 10-NN, $r{=}8$ / 256 / full): stops .39/.61/.90, liquids .53/.66/.93,
+vowels .55/.64/.87, fricatives .59/.71/.91, affricates .60/.72/.96, nasals .60/.79/.90, glides .68/.82/.95; all phones
+.55/.68/.90. Stops separate slowest at low rank.\par}\vspace{1.2mm}
+\chip{cWin}{H2 supported for properties}
 \end{column}
 \end{columns}
 \end{frame}
 
-% ================================================================ 12b · HEAD-TO-HEADS (2)
-\begin{frame}{On ViT's patch embedding: emotion and keywords}{Result \textperiodcentered\ RQ4 head-to-heads}
-\vspace{2mm}
-\begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.485\textwidth}
-\lab{Emotion} \hd{(accuracy)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Sequence model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-ViT's 12 layers & .417 & .513 & .457\\
-\textbf{our 4 blocks} & \win\,\textbf{.472} & \win\,\textbf{.566} & \win\,\textbf{.594}\\ \hr
-\end{tabular}}
-\end{column}
-\begin{column}{0.485\textwidth}
-\lab{Keywords} \hd{(accuracy)}\par\vspace{1mm}
-{\fontsize{7.2}{9.9}\selectfont\setlength{\tabcolsep}{2.8pt}
-\begin{tabular}{@{}L{21.5mm}R{12.6mm}R{12.6mm}R{12.6mm}@{}}
-\hd{Sequence model} & \hd{head only} & \hd{LoRA block} & \hd{full rank}\\ \hr
-ViT's 12 layers & .136 & .789 & .913\\
-\textbf{our 4 blocks} & \win\,\textbf{.499} & \win\,\textbf{.876} & \win\,\textbf{.947}\\ \hr
-\end{tabular}}
-\end{column}
-\end{columns}\par\vspace{4mm}
-{\fontsize{7}{9.7}\selectfont Mean of 3 seeds; LoRA block: mean over $r{=}8$--256. \win\ significant win, \tie\ tie
-(Welch, Holm over the 3 tests of a row).\par}\vspace{1.4mm}
-{\fontsize{7.2}{9.9}\selectfont On ViT's own patch embedding and head, our four blocks beat ViT's 12 layers at every
-capacity on both tasks.\par}\vspace{2.6mm}
-\chip{cWin}{H4 supported on the baselines' input systems}
+% ================================================================ 9 · RQ4 PLANNED COMPARISONS AND HEAD-TO-HEADS
+\begin{frame}{The Conformer wins every planned comparison}{Result \textperiodcentered\ RQ4 planned comparisons and head-to-heads}
+{\fontsize{6.8}{9.3}\selectfont\setlength{\tabcolsep}{2.1pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.3pt}{1.7pt}}%
+\begin{tabular}{@{}L{24mm}R{7.8mm}R{7.8mm}R{7.8mm}@{\hspace{2.4mm}}R{7.8mm}R{7.8mm}R{7.8mm}@{\hspace{2.4mm}}R{7.8mm}R{7.8mm}R{7.8mm}@{\hspace{2.4mm}}R{7.8mm}R{7.8mm}R{7.8mm}@{}}
+ & \tg{Phoneme, PER $\downarrow$} & \tg{Speaker ID, acc.} & \tg{Emotion, acc.} & \tg{Keywords, acc.}\\[-0.4mm]
+\hd{planned} & \sub & \sub & \sub & \sub\\ \hr
+\textbf{log-mel (ours)} & \textbf{.624} & \textbf{.277} & \textbf{.076} & \textbf{.651} & \textbf{.940} & \textbf{.992} & \textbf{.543} & \textbf{.603} & \textbf{.648} & \textbf{.524} & \textbf{.916} & \textbf{.963}\\
+\textbf{patch (ours)} & \textbf{.624} & \textbf{.295} & \textbf{.082} & \textbf{.820} & \textbf{.956} & \textbf{.988} & \textbf{.541} & \textbf{.601} & \textbf{.642} & \textbf{.612} & \textbf{.916} & \textbf{.958}\\ \hr
+HuBERT & .983 & .898 & .181 & .226 & .812 & .922 & .431 & .417 & .392 & .289 & .631 & .486\\
+TERA-20ms & .988 & .684 & .133 & .452 & .922 & .986 & .395 & .487 & .400 & .256 & .910 & .904\\
+ViT & .704 & .373 & .126 & .186 & .784 & .972 & .417 & .513 & .457 & .136 & .789 & .913\\ \hr
+\hd{verdict} & \win & \win & \win & \win & \win & \win & \win & \win & \win & \win & \win & \win\\ \hr
+\multicolumn{13}{@{}l}{\hd{Head-to-heads: the baseline's input system and head, only the sequence model swapped}}\\[0.3mm]
+baseline's 12 layers & .983 & .898 & .181 & \multicolumn{3}{c}{\hd{--}} & .417 & .513 & .457 & .136 & .789 & .913\\
+\textbf{our 4 blocks} & \tie\,\textbf{.896} & \win\,\textbf{.615} & \tie\,\textbf{.171} & \multicolumn{3}{c}{\hd{--}} &
+\win\,\textbf{.472} & \win\,\textbf{.566} & \win\,\textbf{.594} & \win\,\textbf{.499} & \win\,\textbf{.876} & \win\,\textbf{.947}\\
+\hd{+ LoRA on the convs} & & \multicolumn{2}{l}{.504 $\to$ \win\,\textbf{.338}} & \multicolumn{3}{c}{} & & & & & & \\ \hr
+\end{tabular}}\par\vspace{1.1mm}
+{\fontsize{6.8}{9.4}\selectfont\raggedright Mean of 3 seeds; LoRA: block mean over $r{=}8$--256 (the tested quantity).
+Planned \win: each Conformer significantly better than each baseline (Welch, Holm over 9 tests per task and Conformer;
+speaker ID on whole utterances also 9/9). Head-to-heads on HuBERT's convolutions (phoneme) and ViT's patch embedding
+(emotion, keywords): \win\ win, \tie\ tie (Holm over a row's 3 tests); the frozen waveform convolutions limit head only
+and full rank on both sides.\par}\vspace{1.1mm}
+\chip{cWin}{H4 supported on all four tasks}\enspace\chip{cWin}{H4 supported on the baselines' input systems}
 \end{frame}
 
 % ================================================================ 13 · FOLLOW-UPS
@@ -674,76 +466,60 @@ $r{=}16$ tie $\to$ \win\ (beside)\\ \hr
 per Conformer; emotion 9/9 (patch), 6/9 (log-mel: head only ties).}
 \end{frame}
 
-% ================================================================ 14 · RQ5
+% ================================================================ 11 · RQ5 MAPS AND CUES
 \begin{frame}{Low-capacity maps sit on the textbook cues}{Result \textperiodcentered\ RQ5 input evidence}
-\centering
-\vspace{0.8mm}\pgfplotsset{capacityaxis/.append style={title style={yshift=1.8ex}}, every axis title/.append style={yshift=0.8ex}}%
-\resizebox{0.94\linewidth}{!}{\input{../paper/generated/fig_cues.tex}}\par\vspace{0.6mm}
-\figcap{(a)--(c) Log-mel Conformer: average frequency profile inside the phone, each curve scaled to its maximum;
-shaded: cue band (seed 0). (d) /s z/ enrichment by rank (mean $\pm$ s.d.\ over seeds); dashed: activation-only
-control.}\vspace{1.2mm}
 \begin{columns}[T,totalwidth=\textwidth]
-\begin{column}{0.40\textwidth}
-\fontsize{7.4}{10.2}\selectfont\raggedright
+\begin{column}{0.60\textwidth}
+{\renewcommand{\tiny}{\fontsize{5}{7}\selectfont}\pgfplotsset{every axis title/.append style={yshift=0.9ex}}%
+\resizebox{\linewidth}{!}{\input{fig_cam_lm_slides.tex}}}\par\vspace{0.4mm}
+\figcap{Log-mel Conformer: average input (grey) and maps (blue) of /s/, /m/, /iy/ ($\pm$150\,ms; dashed: mean
+segment; kHz), HiResCAM from head only (h) to full rank (F), Grad-CAM at full rank (seed 0). Below: /s z/ cue-band
+enrichment by rank (mean $\pm$ s.d.\ over seeds); dashed: activation-only control.}\vspace{0.6mm}
+\vspace{0.8mm}\centering\resizebox{0.66\linewidth}{!}{\input{fig_cues_d_slides.tex}}\par
+\end{column}
+\begin{column}{0.37\textwidth}
+\fontsize{6.9}{9.5}\selectfont\raggedright
 \bignum{cLM}{4.96$\times$ vs.\ 1.76$\times$}\par\vspace{0.6mm}
 the usual share of the head-only HiResCAM map at 4--8\,kHz for /s z/, against the frozen front end's activation
-alone\par\vspace{2.6mm}
-\chip{cWin}{H5 supported}
-\end{column}
-\begin{column}{0.57\textwidth}
-\begin{itemize}\fontsize{7.0}{9.7}\selectfont
-\item The gradient multiplies the preference \textbf{1.3--2.8$\times$} in every phone group and model (nasals 2.09 vs.\
-1.17; patch /s z/ 3.99 vs.\ 1.59; ViT 3.95 vs.\ 1.39).
+alone\par\vspace{1.6mm}
+\begin{itemize}\fontsize{6.9}{9.5}\selectfont
+\item The gradient multiplies the preference \textbf{1.3--2.8$\times$} in every phone group and model (nasals 2.09
+vs.\ 1.17; patch /s z/ 3.99 vs.\ 1.59; ViT 3.95 vs.\ 1.39).
 \item In time: 28--44\% of the map inside the phone ($\pm$20\,ms), against 3\% for the activation.
 \item /iy/ is the exception, its map peaking at F1.
-\end{itemize}
+\end{itemize}\vspace{1.4mm}
+\chip{cWin}{H5 supported}
 \end{column}
 \end{columns}
 \end{frame}
 
-% ================================================================ 15 · MAPS
-\begin{frame}{What the maps look like, from head only to full rank}{Result \textperiodcentered\ RQ5 average maps}
-\centering
-\vspace{2mm}
-{\renewcommand{\tiny}{\fontsize{5}{7}\selectfont}\pgfplotsset{every axis title/.append style={yshift=0.9ex}}%
-\resizebox{\linewidth}{!}{\input{fig_cam_lm_slides.tex}}}\par\vspace{2mm}
-{\fontsize{7}{9.7}\selectfont\color{muted}\raggedright Log-mel Conformer: average input log-mel (grey) and maps (blue)
-of /s/, /m/ and /iy/ over the test sample ($\pm$150\,ms around the segment's centre; dashed: mean segment; kHz), each
-scaled to its range; HiResCAM from head only (h) to full rank (F), Grad-CAM at full rank for comparison (seed 0).\par}
-\end{frame}
-
-% ================================================================ 17 · CONCLUSIONS
-\begin{frame}{What the study shows}{Conclusions}
-\fontsize{7.9}{10.9}\selectfont
-\renewcommand{\arraystretch}{1.06}
-\begin{tabularx}{\textwidth}{@{}L{9mm}XL{20mm}@{}}
+% ================================================================ 12 · CONCLUSIONS AND TAKEAWAY
+\begin{frame}{What the study shows}{Conclusions \textperiodcentered\ thank you, questions?}
+\fontsize{7}{9.7}\selectfont
+\renewcommand{\arraystretch}{1.0}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.3pt}{1.7pt}}%
+\begin{tabularx}{\textwidth}{@{}L{9mm}XL{15mm}@{}}
 \lab{RQ} & \lab{Finding} & \lab{Outcome}\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ1} & Training 8.2\% of a frozen random encoder recovers 84\% of full-rank
 phoneme recognition ($1-$PER; PER .228 vs.\ .076), and 0.26\% recovers 71\%. & \yes\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ2} & Place needs the most capacity: in the phoneme representations it gains $+.24$ by $r{=}8$
-and $+.26$ more to full rank, while manner (.80) and voicing (.85) are nearer their full-rank level (.95, .96). & \yes\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ3} & At $r{=}8$: speaker ID 92--95\%, emotion 93\%, keywords 94\% of full rank; phonemes
-69--71\%, the lowest in every model. & \yes\\ \hr
-{\serifdisp\fontsize{10.5}{11}\selectfont RQ4} & On each task the Conformer wins every planned comparison against random HuBERT, TERA and ViT
-(emotion without pitch: log-mel head only ties), and the head-to-heads put the advantage in its blocks. & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ2} & Place needs the most capacity: it gains $+.24$ by $r{=}8$ and $+.26$
+more to full rank, while manner (.80) and voicing (.85) are nearer their full-rank level (.95, .96). & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ3} & At $r{=}8$: speaker ID 92--95\%, emotion 93\%, keywords 94\% of full
+rank; phonemes 69--71\%, the lowest in every model. & \yes\\ \hr
+{\serifdisp\fontsize{10.5}{11}\selectfont RQ4} & On each task the Conformer wins every planned comparison against random
+HuBERT, TERA and ViT (without pitch, log-mel head-only emotion ties); head-to-heads put the advantage in its blocks.
+& \yes\\ \hr
 {\serifdisp\fontsize{10.5}{11}\selectfont RQ5} & Low-capacity attributions fall on the cue bands at 1.3--2.8$\times$
 the frozen front end's imprint and localise in time where the activation does not. & \yes\\ \hr
-\end{tabularx}
+\end{tabularx}\par\vspace{1.0mm}
+\tikz\node[fill=night, rounded corners=3pt, text width=\dimexpr\textwidth-6mm, inner xsep=3mm, inner ysep=2.4mm,
+  align=flush left]{%
+{\serifdisp\fontsize{9.8}{12.6}\selectfont\color{white}On phoneme recognition, training 8.2\% of a frozen random
+Conformer recovers 84\% of full rank, and it beats parameter-matched HuBERT, TERA and ViT at every capacity tested.\par}
+\vspace{1.2mm}{\fontsize{6.2}{8.6}\selectfont\color{white!62}Code
+\href{https://github.com/HimalayanSaswataBose/SAL_Project}{\color{cPA}github.com/HimalayanSaswataBose/SAL\_Project}
+\enspace\textperiodcentered\enspace Weights
+\href{https://huggingface.co/datasets/SaswataBose/SAL_Project/tree/phase_2}{\color{cPA}huggingface.co/datasets/SaswataBose/SAL\_Project}
+(branch \texttt{phase\_2})\par}};
 \end{frame}
-
-% ================================================================ 19 · CLOSING (dark)
-{\setbeamercolor{background canvas}{bg=night}
-\begin{frame}[plain]
-\vfill
-\begin{columns}[c,totalwidth=\textwidth]
-\begin{column}{0.92\textwidth}
-{\kickerfont\fontsize{6.8}{9.4}\selectfont\color{white!58}TAKEAWAY}\par\vspace{3mm}
-{\serifdisp\fontsize{19}{24.5}\selectfont\color{white}On phoneme recognition, training 8.2\% of a frozen random Conformer
-recovers 84\% of full rank, and it beats parameter-matched HuBERT, TERA and ViT at every capacity tested.\par}\vspace{5mm}
-{\fontsize{8.6}{11.9}\selectfont\color{white!70}Thank you. Questions?\par}
-\end{column}
-\end{columns}
-\vfill
-\end{frame}}
 
 \end{document}

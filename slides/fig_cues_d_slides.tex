@@ -1,0 +1,17 @@
+% ../paper/generated/fig_cues.tex panel (d) only (sed -n 32,47p), for the merged RQ5 slide
+\begin{tikzpicture}
+\begin{axis}[capacityaxis, scale only axis, width=6.45cm, height=1.45cm, xlabel={}, ymin=0.8, ymax=6.9,
+  title={/s z/ cue-band enrichment of HiResCAM}, title style={font=\scriptsize, yshift=-1.4ex},
+  legend style={at={(0.99,0.96)}, anchor=north east, legend columns=3, font=\tiny, draw=none, fill=none}]
+\addplot[mLM, error bars/.cd, y dir=both, y explicit, error bar style={line width=0.4pt}, error mark options={mark size=1pt}] coordinates {(0,4.964) +- (0,0.123) (1,4.065) +- (0,0.125) (2,3.940) +- (0,0.113) (3,3.810) +- (0,0.136) (4,3.776) +- (0,0.032) (5,3.659) +- (0,0.157) (6,3.619) +- (0,0.210) (7,2.764) +- (0,0.090)};
+\addlegendentry{log-mel}
+\addplot[mPA, error bars/.cd, y dir=both, y explicit, error bar style={line width=0.4pt}, error mark options={mark size=1pt}] coordinates {(0,3.989) +- (0,0.213) (1,3.300) +- (0,0.085) (2,3.183) +- (0,0.036) (3,3.153) +- (0,0.084) (4,3.103) +- (0,0.064) (5,3.117) +- (0,0.085) (6,3.051) +- (0,0.040) (7,2.531) +- (0,0.073)};
+\addlegendentry{patch}
+\addplot[mVI, error bars/.cd, y dir=both, y explicit, error bar style={line width=0.4pt}, error mark options={mark size=1pt}] coordinates {(0,3.949) +- (0,0.056) (1,3.800) +- (0,0.165) (2,3.886) +- (0,0.152) (3,3.909) +- (0,0.110) (4,3.662) +- (0,0.025) (5,3.876) +- (0,0.010) (6,3.739) +- (0,0.144) (7,2.292) +- (0,0.097)};
+\addlegendentry{ViT}
+\addplot[mLM, densely dashed, thin, no marks, forget plot] coordinates {(0,1.761) (7,1.761)};
+\addplot[mPA, densely dashed, thin, no marks, forget plot] coordinates {(0,1.586) (7,1.586)};
+\addplot[mVI, densely dashed, thin, no marks, forget plot] coordinates {(0,1.388) (7,1.388)};
+\addplot[black!50, thin, no marks, forget plot] coordinates {(0,1) (7,1)};
+\end{axis}
+\end{tikzpicture}
