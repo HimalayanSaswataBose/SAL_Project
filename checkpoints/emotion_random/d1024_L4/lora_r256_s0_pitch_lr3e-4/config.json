@@ -1,0 +1,76 @@
+{
+ "task": "emotion_random",
+ "mode": "lora",
+ "rank": 256,
+ "lora": {
+  "targets": [
+   "attn.q",
+   "attn.k",
+   "attn.v",
+   "attn.o"
+  ],
+  "ranks": [
+   8,
+   16,
+   32,
+   64,
+   128,
+   256
+  ],
+  "alpha_per_sqrt_rank": 4.0,
+  "dropout": 0.1,
+  "alpha": 64.0,
+  "scale": 0.25
+ },
+ "encoder": {
+  "name": "d1024_L4",
+  "arch": "conformer",
+  "frontend": "fbank",
+  "seed": 0,
+  "in_dim": 82,
+  "arch_kw": {},
+  "fingerprint": "82e8a22f95e8ff5cf08a99a1808ed1369a8a3543c6b6d66791df369acdf6734a",
+  "torch": "2.6.0+cu124"
+ },
+ "model_kw": {},
+ "encoder_init": null,
+ "seed": 0,
+ "stream_seeds": {
+  "train": 3964924996,
+  "ssl_head": 3141116543
+ },
+ "num_workers": 3,
+ "use_pitch": true,
+ "decoder": {},
+ "anticollapse": {
+  "name": "monitor only",
+  "layers": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "weight": 0.0,
+  "gamma": 0.5,
+  "var_weight": 1.0,
+  "cov_weight": 0.04,
+  "uniformity_weight": 0.0
+ },
+ "ssl": null,
+ "train_config": {
+  "max_steps": 5000,
+  "lr": 0.0003,
+  "weight_decay": 0.0,
+  "warmup": 500,
+  "grad_clip": 5.0,
+  "eval_every": 250,
+  "patience": 20,
+  "device": "cuda",
+  "max_eval_batches": 0
+ },
+ "encoder_base_params": 102308608,
+ "encoder_trainable_params": 8388608,
+ "decoder_params": 591878,
+ "aux_head_params": 0,
+ "encoder_trainable_fraction": 0.08199317891217912
+}

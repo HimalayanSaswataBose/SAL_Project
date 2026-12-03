@@ -18,6 +18,10 @@ Sources:
     node    runs whose files exist only on a node's /scratch (home runs/<run>/location.txt), sent in place; the
             list is written by --plan to ~/SAL_Project/hf_weights/node_runs.tsv, since nodes cannot read /share6
 Runs whose best.pt is already on the branch are skipped, so a re-run resumes. Epoch checkpoints are not sent.
+
+Scope (the user, 2026-12-03): "without study A + pilots" -- the free account's 100 GB private limit cannot hold every
+run's weights next to the 31 GiB already on main. SKIP lists the run groups left out; --all sends them too.
+Set HF_XET_CACHE to scratch (home is nearly full) and HF_STAGE to a scratch dir for the tar staging.
 """
 import argparse
 import os
@@ -29,7 +33,10 @@ import tempfile
 import time
 from pathlib import Path
 
-BRANCH = "phase_2"
+BRANCH = "main"            # revision to commit to (--branch)
+REPO_TYPE = "model"        # --repo-type
+# 2026-12-03: the private dataset repo's phase_2 branch hit HF's private storage limit (the account's private repos
+# already exceed it); the user chose a public weights-only model repo, SaswataBose/SAL_Project-weights (--public).
 SHARE6_RUNS = Path("/share6/saswata.bose/SAL_Project/runs")
 HOME_RUNS = Path.home() / "SAL_Project/runs"
 NODE_LIST = Path.home() / "SAL_Project/hf_weights/node_runs.tsv"
@@ -39,6 +46,15 @@ SMALL = ("config.json", "results.json", "log.jsonl", "epochs.jsonl", "console.lo
 PRIORITY = ["phoneme_ctc", "phoneme_ctc_bm", "speaker_cpc", "speaker_cpc_linhead", "speaker_cpc_extra",
             "emotion_random", "emotion_random_nopitch", "kws", "kws_bm", "kws_extra", "ssl",
             "phoneme", "speaker_id", "emotion", "intonation", "phone_cpc", "pilot", "pilot_frontends", "old_pilots"]
+
+
+# Study A and Phase-1 tasks, and the pilots: not uploaded (see Scope above)
+SKIP = {"phoneme", "speaker_id", "emotion", "intonation", "phone_cpc", "old_pilots", "pilot", "pilot_frontends"}
+SEND_ALL = False
+
+
+def skipped(run):
+    return not SEND_ALL and run.split("/")[0] in SKIP
 
 
 def prio(run):
@@ -74,7 +90,7 @@ def plan():
 
 
 def remote_done(api, repo):
-    files = api.list_repo_files(repo, repo_type="dataset", revision=BRANCH)
+    files = api.list_repo_files(repo, repo_type=REPO_TYPE, revision=BRANCH)
     return {f[len("checkpoints/"):-len("/best.pt")] for f in files if f.startswith("checkpoints/") and
             f.endswith("/best.pt")}
 
@@ -84,7 +100,7 @@ def commit(api, repo, ops, msg):
     adds = [CommitOperationAdd(path_in_repo=p, path_or_fileobj=str(s)) for p, s in ops]
     for attempt in range(1, 6):
         try:
-            api.create_commit(repo, operations=adds, commit_message=msg, repo_type="dataset", revision=BRANCH)
+            api.create_commit(repo, operations=adds, commit_message=msg, repo_type=REPO_TYPE, revision=BRANCH)
             return
         except Exception as e:  # concurrent commits from the nodes, transient network errors
             log(f"commit failed (attempt {attempt}): {type(e).__name__}: {str(e)[:300]}")
@@ -116,7 +132,7 @@ def share6_items(done):
         if rel.parts[0] in ("old_pilots",) or tar.name.startswith("HOME_"):
             continue
         run = rel.with_suffix("").as_posix()
-        if run in done:
+        if run in done or skipped(run):
             continue
         with tarfile.open(tar) as t:
             members = [m for m in t.getmembers() if m.isfile()]
@@ -130,7 +146,7 @@ def share6_items(done):
         items.append((run, files))
     for pt in sorted((SHARE6_RUNS / "old_pilots").rglob("best.pt")):
         run = pt.parent.relative_to(SHARE6_RUNS).as_posix()
-        if run in done:
+        if run in done or skipped(run):
             continue
         files = [(q.name, q.stat().st_size, ("file", q)) for q in pt.parent.iterdir()
                  if q.is_file() and (q.name == "best.pt" or q.name in SMALL)]
@@ -143,7 +159,7 @@ def node_items(done):
     items, missing = [], []
     for line in NODE_LIST.read_text().splitlines():
         node, run, path = line.split("\t")
-        if node != host or run in done:
+        if node != host or run in done or skipped(run):
             continue
         d = Path(path)
         if not (d / "best.pt").is_file():
@@ -164,7 +180,13 @@ def main():
     p.add_argument("--part", choices=["share6", "node"])
     p.add_argument("--batch-gib", type=float, default=2.0)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--all", action="store_true", help="also send the SKIP groups (Study A, pilots)")
+    p.add_argument("--repo-type", default="model", choices=["model", "dataset"])
+    p.add_argument("--branch", default="main")
+    p.add_argument("--public", action="store_true", help="create the repo public if it does not exist")
     a = p.parse_args()
+    global SEND_ALL, BRANCH, REPO_TYPE
+    SEND_ALL, BRANCH, REPO_TYPE = a.all, a.branch, a.repo_type
     if a.plan:
         return plan()
     from huggingface_hub import HfApi
@@ -172,7 +194,9 @@ def main():
     if not a.dry_run:
         info = api.whoami()
         log(f"logged in as {info['name']}; pro={info.get('isPro')}; host {socket.gethostname()}")
-        api.create_branch(a.repo_id, branch=BRANCH, repo_type="dataset", exist_ok=True)
+        api.create_repo(a.repo_id, repo_type=REPO_TYPE, private=not a.public, exist_ok=True)
+        if BRANCH != "main":
+            api.create_branch(a.repo_id, branch=BRANCH, repo_type=REPO_TYPE, exist_ok=True)
     done = remote_done(api, a.repo_id) if not a.dry_run else set()
     items = share6_items(done) if a.part == "share6" else node_items(done)
     total = sum(f[1] for _, fs in items for f in fs)

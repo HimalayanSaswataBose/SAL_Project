@@ -7,3 +7,7 @@ pyarrow==20.0.0
 soundfile==0.14.0
 praat-parselmouth==0.4.7
 panphon==0.22.2
+editdistance==0.8.1
+scikit-learn==1.7.2
+matplotlib==3.10.0
+huggingface_hub==0.32.4

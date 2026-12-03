@@ -9,6 +9,94 @@ the full copy, the environment, rebuilding the data, every experiment's commands
 reading the results. [portable/README.md](portable/README.md) covers the private Hugging Face copy (code,
 data, run results and the Claude Code session) and how to restore it elsewhere.
 
+## Submission: links, setup, training, inference and evaluation
+
+| What | Where (public) |
+|---|---|
+| Code (this repository) | https://github.com/HimalayanSaswataBose/SAL_Project |
+| Project report (8-page ACL paper, PDF) | https://drive.google.com/file/d/1RKy5Lm-qIzBidFRJy8QZsAYiB8II7uuf/view (source: `paper/main.tex`) |
+| Test sets (FLAC audio + labels) | https://drive.google.com/drive/folders/1IPNGU1zu5Aes7WzBUtPbkjfIU8xbbhiQ |
+| Best checkpoints | `checkpoints/` in this repository (below) |
+| Weights of every Study B run | https://huggingface.co/SaswataBose/SAL_Project-weights |
+| Slides | `slides/slides.pdf` (source `slides/slides.tex`) |
+
+### 1. Environment
+
+```bash
+git clone https://github.com/HimalayanSaswataBose/SAL_Project && cd SAL_Project
+conda create -n sal python=3.11 -y && conda activate sal
+pip install -r requirements.txt        # torch 2.6 (CUDA 12.4 wheels for GPU training; CPU is enough for inference)
+```
+Run every command from the repository root.
+
+### 2. Best checkpoints
+
+`checkpoints/<task>/<encoder>/<run>/` holds `best.pt`, `config.json` and `results.json` of the paper's headline
+setting: LoRA rank 256 on the frozen random Conformer (8.2% of the encoder trained), seed 0, for the four Study B tasks
+and both front ends (`d1024_L4`: log-mel, `d1024_L4_patch`: patch):
+
+| Task | Runs | Test metric (`results.json`) |
+|---|---|---|
+| `phoneme_ctc` (SUPERB phoneme recognition) | `d1024_L4/lora_r256_s0_lr3e-4`, `d1024_L4_patch/lora_r256_s0_lr3e-4` | PER |
+| `speaker_cpc` (CPC split, 251 speakers) | `d1024_L4/lora_r256_s0_lr3e-4`, `d1024_L4_patch/lora_r256_s0_lr3e-4` | accuracy |
+| `emotion_random` (CREMA-D, 6 emotions) | `d1024_L4/lora_r256_s0_pitch_lr3e-4`, `d1024_L4_patch/lora_r256_s0_pitch_lr3e-4` | accuracy |
+| `kws` (Speech Commands v2, 35 words) | `d1024_L4/lora_r256_s0_lr3e-4`, `d1024_L4_patch/lora_r256_s0_lr3e-4` | accuracy |
+
+`best.pt` stores only the trained tensors (adapters, head); the frozen random encoder W0 is rebuilt from
+`config.json` (its seed, checked against the stored fingerprint) by `analysis/protocol_models.load_run`. Every other
+run (head only, ranks 8-256, full rank, three seeds, the HuBERT/TERA/ViT baselines, head-to-heads and follow-ups) is
+in the Hugging Face repository with the same layout under `checkpoints/`.
+
+### 3. Test sets
+
+Download the six `SAL_testsets_*.tar` files and `SHA256SUMS` from the Drive folder, check and extract them into one
+folder:
+```bash
+sha256sum -c SHA256SUMS
+mkdir -p testsets && for f in SAL_testsets_*.tar; do tar xf "$f" -C testsets; done
+```
+`testsets/README.md` describes the layout: 24,501 FLAC files (41.6 h) with the split tables of every test set in
+the report (`phoneme_ctc`, `phoneme`, `speaker_cpc` windows and utterances, `speaker_id`, `emotion_random`,
+`emotion`, `kws`), their labels as CSV, the pitch tracks used in training and the input normalisation statistics.
+`python -m inference.make_testset OUT_DIR` rebuilds the package from the prepared data.
+
+### 4. Inference on new audio
+
+```bash
+python -m inference.infer --run checkpoints/phoneme_ctc/d1024_L4/lora_r256_s0_lr3e-4 speech.wav    # phone sequence
+python -m inference.infer --run checkpoints/kws/d1024_L4/lora_r256_s0_lr3e-4 clip.wav --top 3      # top keywords
+```
+Any format soundfile reads; audio is mixed to mono and resampled to 16 kHz.
+
+### 5. Evaluation on the test sets
+
+```bash
+python -m inference.evaluate --run checkpoints/phoneme_ctc/d1024_L4/lora_r256_s0_lr3e-4 --data testsets
+python -m inference.evaluate --run checkpoints/speaker_cpc/d1024_L4/lora_r256_s0_lr3e-4 --data testsets --split test_utt
+```
+The script rebuilds the model inputs from the FLAC files (bit-identical to the training features), runs the
+training code's own `evaluate()` and prints the metric next to the run's `results.json`. On a GPU it evaluates in
+bfloat16 like training; on CPU (float32) the last digits can differ (emotion, `d1024_L4/lora_r8_s0_pitch_lr3e-4`:
+accuracy .6043 on CPU vs .5998 in `results.json`). Any run of the weights repository works the same way.
+
+### 6. Training
+
+Build the data once (CPU; public corpora, checksummed), then train on a GPU:
+```bash
+python -m precompute.download
+python -m precompute.features librispeech:dev-clean librispeech:test-clean cremad librispeech:train-clean-100 speech_commands
+python -m precompute.waveforms librispeech:train-clean-100 librispeech:dev-clean librispeech:test-clean
+python -m precompute.labels
+
+python -m tasks.phoneme_ctc.train --mode lora --rank 256 --lr 3e-4 --seed 0          # one run: our log-mel Conformer
+python -m tasks.phoneme_ctc.train --mode lora --rank 256 --lr 3e-4 --frontend patch  # patch front end
+python -m tasks.emotion_random.train --mode lora --rank 256 --lr 3e-4 --use-pitch
+python -m tasks.sweep phoneme_ctc --lr 3e-4 --conditions base                         # the whole capacity axis
+python -m tasks.sweep phoneme_ctc --arch hubert --lr 3e-4 --conditions base           # a baseline (also tera, vit)
+```
+[RUN.md](RUN.md) lists every experiment's commands (Study A, Study B, head-to-heads, follow-ups) and the analysis
+scripts; the sections below document the data, seeds and run layout.
+
 | Task | Unit | Classes | Train / dev / test | Split rule |
 |---|---|---|---|---|
 | `phoneme` | phone segment | 39 ARPAbet | 3,528,037 / 193,644 / 189,327 | LibriSpeech train-clean-100 / dev-clean / test-clean (speaker-disjoint) |
