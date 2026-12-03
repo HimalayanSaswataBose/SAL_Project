@@ -79,6 +79,9 @@ Low-Rank Training of a Frozen Random Conformer}
 %   Saswata Bose \\
 %   IIIT Hyderabad \\}
 % \author{Anonymous submission}
+% Code and weights (the user, 2026-12-03); the title box has a fixed height, so the body length is unchanged.
+\author{\normalfont\small Code: \url{https://github.com/HimalayanSaswataBose/SAL_Project}\\
+  \normalfont\small Weights (every run's checkpoint): \url{https://huggingface.co/datasets/SaswataBose/SAL_Project/tree/phase_2}}
 
 \begin{document}
 \maketitle
@@ -546,8 +549,8 @@ convolutions limiting both. On ViT's patch embedding it wins all six emotion and
 \begin{figure}[t]
 \centering
 \input{generated/fig_cues.tex}
-\caption{(a)--(c) Log-mel Conformer: average frequency profile inside the phone, each curve scaled to its maximum;
-shaded: cue band; seed 0. (d) /s z/ enrichment by rank (mean $\pm$ s.d. over seeds; colours as in Fig.~\ref{fig:protocol});
+\caption{(a)--(c) Log-mel Conformer: mean frequency profile inside the phone, each scaled to its maximum;
+shaded: cue band; seed 0. (d) /s z/ enrichment by rank (mean $\pm$ s.d. over seeds; colours of Fig.~\ref{fig:protocol});
 dashed: activation-only control; grey: no preference.}
 \label{fig:cues}
 \end{figure}
@@ -598,9 +601,9 @@ only, 4.06 to 3.62 under LoRA, 2.76 at full rank).
 
 \textbf{Representations organise by manner first and by phone only at full rank} (Fig.~\ref{fig:tsne}). The
 head-only Conformer's segments barely group (kNN .21). From $r=8$ on they arrange by manner: vowels, fricatives,
-nasals and stops occupy separate regions, with the phones of a class intermixed (kNN .55 at $r=8$, .68 at $r=256$; s.d.\ $\le.01$); only
-full rank forms phone clusters (.90). Every architecture shows the same progression at lower levels (full rank:
-baselines .75--.84, Conformers .89--.90). HuBERT's LoRA runs stay at .20--.25, or fall to head-only level
+nasals and stops separate, while the phones of a class intermix (kNN .55 at $r=8$, .68 at $r=256$; s.d.\ $\le.01$); only
+full rank forms phone clusters (.90). Every architecture shows this progression at lower levels (full rank:
+baselines .75--.84, Conformers .89--.90). HuBERT's LoRA runs stay at .20--.25, at head-only level
 (.06--.08) in the 7 of 18 whose test loss diverged.
 
 \textbf{HiResCAM localises the phone in every model} (Figs.~\ref{fig:cam-lm}--\ref{fig:cam-vit}): 34\% of the log-mel

@@ -2,6 +2,9 @@
 
 **Vamsi Krishna Vutla (2026701003), Saswata Bose (2023114004)**
 Speech Analysis and Linguistics, IIIT Hyderabad. Instructor: Chiranjeevi Yarra.
+Code: <https://github.com/HimalayanSaswataBose/SAL_Project> \
+Weights (every run's checkpoint, branch `phase_2`): <https://huggingface.co/datasets/SaswataBose/SAL_Project/tree/phase_2>
+
 Final report, 2 November 2026. Code, run layout and reproduction: [README.md](README.md). Detailed
 phase reports: [PHASE-1_FINDINGS.md](PHASE-1_FINDINGS.md) (training) and
 [PHASE-2_FINDINGS.md](PHASE-2_FINDINGS.md) (interpretability).
