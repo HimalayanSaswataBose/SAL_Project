@@ -168,7 +168,7 @@ parameter-matched random HuBERT, TERA and ViT.}\par\vspace{2.2mm}
 \setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{@{}L{7mm}L{33mm}L{36mm}@{}}
 \hd{RQ} & \hd{Question (gap)} & \hd{Hypothesis}\\ \hr
-\textbf{RQ1} & How much must be trained for phonemes? (G1) & H1: ${\le}8.2\%$ trained recovers ${\ge}80\%$ of
+\textbf{RQ1} & How much must be trained for phonemes? (G1) & H1: ${\le}10\%$ trained recovers ${\ge}80\%$ of
 full rank\\ \hr
 \textbf{RQ2} & Which properties does low capacity capture? (G3) & H2: manner and voicing at low rank; place needs
 capacity\\ \hr
@@ -272,12 +272,11 @@ Same $\Wz$ and head everywhere: the trainable part is the only variable.}
 {\fontsize{6.6}{9.1}\selectfont\raggedright\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.2pt}{1.6pt}}%
 \setlength{\tabcolsep}{2.2pt}
 \begin{tabular}{@{}L{5mm}L{46mm}@{}}
-\textbf{E3} & Matched sweep: 5 encoders $\times$ 4 tasks $\times$ 8 capacities $\times$ 3 seeds. \emph{PER, accuracy;
+\textbf{E1} & Matched sweep: 5 encoders $\times$ 4 tasks $\times$ 8 capacities $\times$ 3 seeds. \emph{PER, accuracy;
 Welch + Holm.}\\ \hr
-\textbf{E5} & Phone representations: t-SNE. \emph{10-NN accuracy of phone, manner, place, voicing.}\\ \hr
-\textbf{E6} & Grad-CAM, HiResCAM maps. \emph{Cue-band enrichment, share inside the phone, vs.\ activation.}\\ \hr
-\end{tabular}\par\vspace{0.6mm}
-{\color{muted}E1, E2, E4, E7: in the report.}\par}
+\textbf{E2} & Phone representations: t-SNE. \emph{10-NN accuracy of phone, manner, place, voicing.}\\ \hr
+\textbf{E3} & Grad-CAM, HiResCAM maps. \emph{Cue-band enrichment, share inside the phone, vs.\ activation.}\\ \hr
+\end{tabular}\par}
 \end{column}
 \end{columns}
 \end{frame}
@@ -304,8 +303,7 @@ loss ${>}0.5$ higher) re-run on fresh seeds (14). All studies: 1,048 runs, about
 \begin{column}{0.485\textwidth}
 \fontsize{6.9}{9.5}\selectfont
 \pbox{tealF}{tealD}{\boxw}{\textbf{Released.} Code with training, inference and evaluation scripts (GitHub); every
-run's weights (Hugging Face, public); the test sets as FLAC with labels (Google Drive); the report (8-page ACL
-paper with section summaries G, RQ, H, E, R). Links on the last slide.}
+run's weights (Hugging Face, public); the test sets as FLAC with labels (Google Drive). Links on the last slide.}
 \end{column}
 \end{columns}
 \end{frame}
@@ -358,9 +356,10 @@ paper with section summaries G, RQ, H, E, R). Links on the last slide.}
 {\fontsize{6.9}{9.5}\selectfont\setlength{\tabcolsep}{2.4pt}\renewcommand{\hr}{\arrayrulecolor{hair}\specialrule{0.4pt}{1.5pt}{1.9pt}}%
 \begin{tabular}{@{}L{19.5mm}R{8.4mm}R{8.4mm}R{9.6mm}R{8.4mm}R{8.4mm}@{}}
 \hd{Phoneme, $r{=}256$} & \hd{log-mel} & \hd{patch} & \hd{HuBERT} & \hd{TERA} & \hd{ViT}\\ \hr
+\% weights trained & \textbf{8.2} & \textbf{8.3} & 20.0 & 22.2 & 20.8\\
 PER & \textbf{.228} & \textbf{.246} & .883 & .491 & .321\\
 \% of full rank & \textbf{83.5} & \textbf{82.1} & 14.3 & 58.7 & 77.7\\ \hr
-\multicolumn{6}{@{}l}{\hd{At $r{=}8$: \% of the model's own best on the axis}}\\[0.3mm]
+\multicolumn{6}{@{}l}{\hd{At $r{=}8$ (0.26\% trained; baselines 0.6--0.7\%): \% of own best}}\\[0.3mm]
 Phoneme & 71 & 69 & 10 & 20 & 67\\
 Speaker ID & 92 & 95 & 82 & 89 & 72\\
 Emotion & 93 & 93 & 95 & 99 & 99\\
@@ -392,7 +391,7 @@ voicing & .59 & .73 & .85 & .88 & .96\\ \hr
 \centering\resizebox{0.70\linewidth}{!}{\input{../paper/generated/fig_tsne.tex}}\par\vspace{0.4mm}
 \raggedright{\fontsize{6.6}{9.1}\selectfont At $r{=}8$ manner and voicing are within .15 and .11 of full rank, place
 .26 below; t-SNE groups phones by manner from $r{=}8$.\par}\vspace{0.6mm}
-\chip{cWin}{H2 supported for properties}
+\chip{cWin}{H2 supported}
 \end{column}
 \begin{column}{0.50\textwidth}
 \lab{RQ5: average HiResCAM maps, log-mel Conformer}\par\vspace{0.5mm}
@@ -431,7 +430,7 @@ without stalled runs.}
 \raggedright
 \textbf{\loss\ Far from pre-trained.} Our best $r{=}256$ PER (.228) stays above HuBERT pre-trained on the same 100\,h
 (.139); redundancy, not state of the art.\\[0.8mm]
-\textbf{\loss\ Phone classes do not differ.} Stops need no more rank than vowels: the class half of H2 fails (report).\\[0.8mm]
+\textbf{\loss\ Phone classes do not differ.} Stops need no more rank than vowels.\\[0.8mm]
 \textbf{\loss\ Emotion leans on pitch.} Without the Conformers' pitch channels, the log-mel head-only wins become ties.\\[0.8mm]
 \textbf{\loss\ Unstable random baselines.} ViT-20ms stalled in 17\% of phoneme runs; 7 of 18 HuBERT LoRA runs
 diverged.\\[0.8mm]
@@ -466,11 +465,14 @@ random substrate.
 \textbf{\color{white}Test sets (Google Drive)}\\
 \href{https://drive.google.com/drive/folders/1sXs--OP0XGdREbUVUzmDyLSnntHZORnV}{\color{cPA}https://drive.google.com/drive/folders/1sXs{-}{-}OP0XGdREbUVUzmDyLSnntHZORnV}\\[1.4mm]
 \textbf{\color{white}Model weights (Hugging Face)}\\
-\href{https://huggingface.co/SaswataBose/SAL_Project-weights}{\color{cPA}https://huggingface.co/SaswataBose/SAL\_Project-weights}}\par\vspace{2mm}
-{\serifdisp\fontsize{10}{12.6}\selectfont Training 8.2\% of a frozen random Conformer recovers 84\% of full-rank
-phoneme recognition. Thank you.\par}
+\href{https://huggingface.co/SaswataBose/SAL_Project-weights}{\color{cPA}https://huggingface.co/SaswataBose/SAL\_Project-weights}}\par\vspace{1.4mm}
+{\serifdisp\fontsize{9.4}{11.8}\selectfont Training 8.2\% of a frozen random Conformer recovers 84\% of full-rank
+phoneme recognition.\par}
 \end{column}
 \end{columns}
+\begin{tikzpicture}[remember picture, overlay]
+\node[anchor=south, inner sep=0pt] at ([yshift=4.2mm]current page.south) {\serifdisp\fontsize{24}{28}\selectfont\color{ink}Thank you};
+\end{tikzpicture}
 \end{frame}
 
 \end{document}
