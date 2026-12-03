@@ -14,8 +14,8 @@ data, run results and the Claude Code session) and how to restore it elsewhere.
 | What | Where (public) |
 |---|---|
 | Code (this repository) | https://github.com/HimalayanSaswataBose/SAL_Project |
-| Project report (8-page ACL paper, PDF) | https://drive.google.com/file/d/1RKy5Lm-qIzBidFRJy8QZsAYiB8II7uuf/view (source: `paper/main.tex`) |
-| Test sets (FLAC audio + labels) | https://drive.google.com/drive/folders/1IPNGU1zu5Aes7WzBUtPbkjfIU8xbbhiQ |
+| Project report (8-page ACL paper, PDF) | https://drive.google.com/file/d/1X1yX9D5HJ42vdR22HNJWa84WXAle61UW/view (source: `paper/main.tex`) |
+| Test sets (FLAC audio + labels) | https://drive.google.com/drive/folders/1sXs--OP0XGdREbUVUzmDyLSnntHZORnV |
 | Best checkpoints | `checkpoints/` in this repository (below) |
 | Weights of every Study B run | https://huggingface.co/SaswataBose/SAL_Project-weights |
 | Slides | `slides/slides.pdf` (source `slides/slides.tex`) |
