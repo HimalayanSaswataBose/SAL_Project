@@ -13,6 +13,8 @@
 \usepackage{inconsolata}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{xcolor}
@@ -80,6 +82,7 @@ Low-Rank Training of a Frozen Random Conformer}
 %   IIIT Hyderabad \\}
 % \author{Anonymous submission}
 % Code and weights (the user, 2026-12-03); the title box has a fixed height, so the body length is unchanged.
+% Final mode (the user, 2026-12-03: "stay at final mode"), author names hidden.
 \author{\normalfont\small Code: \url{https://github.com/HimalayanSaswataBose/SAL_Project}\\
   \normalfont\small Weights (every run's checkpoint): \url{https://huggingface.co/datasets/SaswataBose/SAL_Project/tree/phase_2}}
 
@@ -88,9 +91,8 @@ Low-Rank Training of a Frozen Random Conformer}
 
 % ================================================================ ABSTRACT
 \begin{abstract}
-Deep networks are typically overparameterized for the tasks they learn, and speech foundation models train every one
-of their $10^8$ or more parameters on thousands of hours of audio; how many of those parameters the mapping from
-acoustics to phonetic categories actually needs is unknown. Intrinsic-dimension and low-rank-adaptation studies start
+Speech foundation models train every one of their $10^8$ or more parameters on thousands of hours of audio; how
+many of them the mapping from acoustics to phonetic categories needs is unknown. Intrinsic-dimension and low-rank-adaptation studies start
 from pre-trained bases; whether a never-trained speech encoder suffices, and whether that depends on the architecture,
 the task or the cues used, is open. We freeze a randomly initialised 102M-parameter Conformer and train only LoRA
 adapters on its attention projections (rank 8--256, 0.26--8.2\% of the encoder) plus a task head, between a head-only
@@ -101,8 +103,7 @@ class-activation maps and an activation-only control. Training 0.26\% of the enc
 phoneme macro-F1 (.806 vs.\ .943), and 8.2\% recovers 92\% (.867); utterance-level tasks reach 92--96\% of full rank
 with 390 times fewer trainable encoder parameters. Rank buys manner first, then place, while the frozen encoder already
 preserves voicing. The Conformer wins all 45 planned comparisons with either front end, with no significant loss
-(42 for log-mel without pitch); rank by rank, its only non-wins are ties with TERA within 0.6
-accuracy points. It keeps its advantage on the
+(42 for log-mel without pitch). It keeps its advantage on the
 baselines' front ends, and its low-capacity attributions fall on the textbook cue bands at 1.3--2.8 times the
 frozen front end's imprint. A speech encoder is heavily overparameterized for phonetic
 categorisation, but only the right random substrate lets a small trainable subspace exploit it.
@@ -125,9 +126,8 @@ still generalise \citep{zhang2017rethinking,belkin2019reconciling,nakkiran2020de
 question; in language and vision the answer is far fewer than the parameter count, from the low intrinsic dimension
 of fine-tuning \citep{li2018intrinsic,aghajanyan2021intrinsic} and sparse trainable subnetworks
 \citep{frankle2019lottery,ramanujan2020hidden} to BatchNorm-only training of random CNNs
-\citep{frankle2021batchnorm} and low-rank updates \citep{hu2022lora}. These results start from trained bases or
-study image classification; how overparameterized a \emph{never-trained} speech encoder is for each task is largely
-unexplored.
+\citep{frankle2021batchnorm} and low-rank updates \citep{hu2022lora}, mostly from trained bases. How
+overparameterized a \emph{never-trained} speech encoder is for each task is largely unexplored.
 
 We take that extreme case literally: a 102M-parameter Conformer \citep{gulati2020conformer} is initialised at random
 and frozen ($\Wz$), and per task only LoRA adapters on its attention projections and a small head are trained. Ranks 8
@@ -136,47 +136,11 @@ to 256 sweep the trainable share from 0.26\% to 8.2\%, between a \emph{head-only
 encoder is for it. Study~A measures this and the phonetic structure of what is learned. Study~B runs three
 parameter-matched architectures through the axis under each baseline's own
 protocol, adds head-to-heads where our Conformer reads the baseline's input system, and tests what low-capacity
-models attend to, with an activation-only control.
+models attend to, with an activation-only control. Sections 2--6 each end with a summary table: gaps (G), research
+questions and hypotheses (RQ, H), experiments (E), results (R) and verdicts.
 
-\paragraph{Contributions.}
-(1) A controlled capacity sweep on a single frozen random base, in which the trainable share is the only variable
-(\S\ref{sec:res-capacity}). (2) A phonetic account of what rank buys: voicing comes free, manner with the first
-adapters, place with capacity (\S\ref{sec:res-phonetic}). (3) A parameter-, data- and protocol-matched comparison of
-five architectures along the whole capacity axis with three seeds and pre-specified, Holm-corrected tests, plus
-head-to-heads that separate the sequence model from the input system (\S\ref{sec:res-protocol}). (4) Evidence that
-low-capacity attributions sit on acoustic cues beyond the frozen front end's imprint (\S\ref{sec:res-cues}).
-
-% ================================================================ 2 HYPOTHESES AND RESEARCH QUESTIONS
-\section{Hypotheses and Research Questions}
-\label{sec:rq}
-
-RQ1--RQ3 come from the project proposal; RQ4--RQ5 put the phonetic result in context.
-
-\begin{description}\setlength{\itemsep}{1pt}
-\item[RQ1 Redundancy threshold.] How overparameterized is a frozen random encoder for phoneme recognition: how much
-of it must be trained, and how does performance scale with LoRA rank?
-\emph{H1: adapters training at most 8.2\% of the encoder recover at least 80\% of full-rank phoneme macro-F1} (proposed:
-80\% from 20\%).
-\item[RQ2 Phonetic properties and classes.] Which articulatory properties (manner, place, voicing) does a
-low-capacity model capture, and do phone classes differ in the capacity they need?
-\emph{H2: manner and voicing are captured at low rank and place needs capacity; spectrally steady classes (vowels,
-nasals) are induced at lower rank than bursts (stops).}
-\item[RQ3 Task dependence.] Is the redundancy specific to phonetic categorisation, or does it also hold for speaker
-identity, emotion and keywords?
-\emph{H3: utterance-level tasks saturate at a lower rank than phonetic categorisation.}
-\item[RQ4 Architecture dependence.] At matched parameter count, data and protocol, is the frozen random Conformer a
-better substrate for low-rank training than other 85--100M speech architectures, and is any advantage due to its
-sequence model or to its input system?
-\emph{H4: the Conformer beats random HuBERT, TERA and ViT along the capacity axis, and keeps the advantage
-when it reads the baseline's own input system.}
-\item[RQ5 Input evidence.] Do low-capacity models base their decisions on textbook acoustic cues, and is that
-evidence learned or an imprint of the frozen front end?
-\emph{H5: low-capacity class-activation maps concentrate in each phone group's cue band
-\citep{stevens1998acoustic} well beyond the concentration of the front-end activation alone.}
-\end{description}
-
-% ================================================================ 3 RELATED WORK
-\section{Related Work and Gap}
+% ================================================================ 2 RELATED WORK AND GAPS
+\section{Related Work and Gaps}
 \label{sec:related}
 
 \paragraph{Overparameterization and redundancy.}
@@ -190,24 +154,77 @@ a low-rank neighbourhood of the initialisation \citep{chizat2019lazy}, a task mo
 
 \paragraph{Low-rank and parameter-efficient training.}
 LoRA adds a trainable low-rank update to frozen weights \citep{hu2022lora}; rsLoRA rescales it so that high ranks
-still learn \citep{kalajdzievski2023rslora}, and DoRA and VeRA refine it \citep{liu2024dora,kopiczko2024vera}. In
-speech, adapters and LoRA assume a pre-trained base \citep{chen2023exploring}; low-rank training from scratch
-\citep{lialin2024relora,zhao2024galore} targets language-model pre-training efficiency, not a fixed random base.
+still learn \citep{kalajdzievski2023rslora}; DoRA and VeRA refine it \citep{liu2024dora,kopiczko2024vera}. Speech
+adapters assume a pre-trained base \citep{chen2023exploring}; low-rank training from scratch
+\citep{lialin2024relora,zhao2024galore} targets pre-training efficiency, not a fixed random base.
 
 \paragraph{Phonetic analysis and attribution.}
 Probing traces phones through speech models \citep{belinkov2017analyzing,pasad2021layerwise}.
 Attribution uses Integrated Gradients \citep{sundararajan2017ig,sturmfels2020baselines} and class-activation maps:
 Grad-CAM weights each channel by its mean gradient \citep{selvaraju2017gradcam}; HiResCAM and LayerCAM keep it
 element-wise \citep{draelos2020hirescam,jiang2021layercam}. Acoustic phonetics says where to look: formants
-for vowels, frication for sibilants, murmur for nasals, bursts for stops \citep{stevens1998acoustic}.
+for vowels, frication for sibilants, murmur for nasals, bursts for stops \citep{stevens1998acoustic}. Table~\ref{tab:gaps}
+lists the four gaps that the research questions address.
 
-\paragraph{Gap.}
-(i) Intrinsic-dimension and LoRA results start from \emph{pre-trained} bases; how overparameterized a
-\emph{never-trained} speech encoder is for a task, i.e.\ how far a low-rank update takes it, against head-only and full training of the same weights, is open.
-(ii) Random-feature audio studies train only a readout of one architecture; whether some are better
-random substrates at matched size, data and protocol is untested. (iii) Phonetic analyses target pre-trained models;
-which distinctions need \emph{capacity} from random weights is unknown. (iv) Maps over frozen
-random front ends may merely echo the input; we know of no such control.
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lP{4.55cm}P{2.2cm}@{}}
+\toprule
+ & Gap & Closest work\\
+\midrule
+G1 & \textbf{Low-rank results assume a trained base.} How far a low-rank update takes a \emph{never-trained} speech
+encoder, between head-only and full training of the same weights, is open. &
+\citealp{li2018intrinsic,aghajanyan2021intrinsic,hu2022lora,chen2023exploring}\\
+G2 & \textbf{No comparison of random substrates.} Random-feature audio studies train a readout of one architecture;
+whether some are better random substrates at matched size, data and protocol is untested. &
+\citealp{rahimi2007random,saxe2011random,pons2019randomly}\\
+G3 & \textbf{Unknown phonetics of capacity.} Phonetic analyses probe pre-trained models; which distinctions (manner,
+place, voicing) need \emph{capacity} from random weights is unknown. &
+\citealp{belinkov2017analyzing,pasad2021layerwise,stevens1998acoustic}\\
+G4 & \textbf{No control for maps over frozen front ends.} Class-activation maps over a frozen random front end may
+merely echo the input spectrum; we know of no such control. &
+\citealp{selvaraju2017gradcam,draelos2020hirescam,jiang2021layercam}\\
+\bottomrule
+\end{tabular}
+\caption{Section summary: gaps (G).}
+\label{tab:gaps}
+\end{table}
+
+
+% ================================================================ 3 RESEARCH QUESTIONS AND HYPOTHESES
+\section{Research Questions and Hypotheses}
+\label{sec:rq}
+
+RQ1--RQ3 come from the project proposal; RQ4 and RQ5 put the phonetic result in context. Each research question
+addresses a gap of Table~\ref{tab:gaps}, and hypothesis H$n$ answers RQ$n$ (Table~\ref{tab:rq}).
+
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}P{3.55cm}P{3.95cm}@{}}
+\toprule
+Research question (gap) & Hypothesis\\
+\midrule
+\textbf{RQ1 Redundancy threshold} (G1). How much of a frozen random encoder must be trained for phonemes, and how
+does performance scale with rank? & \textbf{H1} Training at most 8.2\% of the encoder recovers at least 80\% of
+full-rank phoneme macro-F1 (proposal: 80\% from 20\%).\\
+\textbf{RQ2 Properties and classes} (G3). Which of manner, place, voicing does a low-capacity model capture; do phone
+classes need different capacity? & \textbf{H2} Manner and voicing come at low rank, place needs capacity; steady
+classes (vowels, nasals) need less rank than bursts (stops).\\
+\textbf{RQ3 Task dependence} (G1). Is the redundancy specific to phonetic categorisation? & \textbf{H3} Speaker,
+emotion and keyword tasks saturate at a lower rank.\\
+\textbf{RQ4 Architecture dependence} (G2). At matched size, data and protocol, is the Conformer a better random
+substrate, through its sequence model or its input system? & \textbf{H4} It beats random HuBERT, TERA and ViT along
+the axis, also on each baseline's own input system.\\
+\textbf{RQ5 Input evidence} (G4). Do low-capacity models use textbook cues, beyond the frozen front end's imprint? &
+\textbf{H5} Low-capacity maps concentrate in each phone group's cue band \citep{stevens1998acoustic} well beyond the
+front-end activation.\\
+\bottomrule
+\end{tabular}
+\caption{Section summary: research questions (RQ) and hypotheses (H$n$ answers RQ$n$).}
+\label{tab:rq}
+\end{table}
 
 % ================================================================ 4 METHODOLOGY
 \section{Methodology}
@@ -288,9 +305,9 @@ deterministically from the seed (Xavier-uniform linear layers, Kaiming-normal co
 ends map 80 log-mel bins per 10\,ms to one 1024-dimensional frame per 40\,ms with the same receptive field: two
 $3{\times}3$ stride-2 convolutions (\emph{log-mel Conformer}, 102.3M parameters) or an AST-style linear patch embedding
 \citep{gong2021ast} whose nine frequency patches per step form one token (\emph{patch Conformer}, 101.5M). They share
-the blocks' $\Wz$ bit for bit; we treat them as two models. The shape follows from a pilot: random deep stacks
-collapse (with 16 blocks of width 512, an utterance's frames are 99\% identical by the last block and a phone probe is
-at chance), whereas a probe on the last of four blocks of width 1024 reaches .38 macro-F1, above the filterbank's .23.
+the blocks' $\Wz$ bit for bit; we treat them as two models. In a pilot, random deep stacks collapsed (16
+blocks of width 512: frames 99\% identical, phone probe at chance); four blocks of width 1024 give .38 macro-F1,
+above the filterbank's .23.
 
 \subsection{The capacity axis}
 \label{sec:capacity}
@@ -312,40 +329,28 @@ $\Wz$ and train the same head, so the trainable part is the only variable along 
 \begin{table*}[t]
 \centering\scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}p{1.0cm}p{3.95cm}p{3.95cm}p{6.25cm}@{}}
-\toprule
-Task & Study A: data, split (train / test); metric & Study B: each baseline's protocol & Other public corpora at this scale \\
-\midrule
-Phoneme & LS-100, MFA segments, 39 phones (3.5M / 189k); macro-F1 & SUPERB PR, LS-100, CTC (28.5k / 2.6k utt.); PER &
-LibriSpeech 960\,h; TIMIT, 5\,h, time-aligned phones \citep{garofolo1993timit}; Buckeye, conversational
-\citep{pitt2005buckeye}; L2-ARCTIC, accented \citep{zhao2018l2arctic}; IPAPack++, 17k\,h \citep{zhu2025zipa} \\
-Speaker & LS-100, held-out session, 209 spk.\ (15.5k / 4.2k); macro-F1 & CPC split, 251 spk., 1.28\,s windows
-(20.5k / 53.5k); accuracy & VoxCeleb1, 1,251 spk., 352\,h \citep{nagrani2017voxceleb}; VoxCeleb2, 6,112 spk., 2.4k\,h
-\citep{chung2018voxceleb2} \\
-Emotion & CREMA-D by actor, 6 classes (5.8k / 820); macro-F1 & CREMA-D, random 70/15/15 (5.2k / 1.1k); accuracy &
-IEMOCAP, 12\,h \citep{busso2008iemocap}; RAVDESS, 24 actors \citep{livingstone2018ravdess}; MSP-Podcast, 409\,h
-\citep{busso2025msppodcast} \\
-Keywords & -- & Speech Commands v2, 35 words (84.8k / 11.0k); accuracy & MSWC, 23M clips, 50 languages
-\citep{mazumder2021mswc}; Fluent Speech Commands, 19\,h \citep{lugosch2019fsc} \\
-\bottomrule
-\end{tabular}
-\caption{Datasets per task (LS-100: LibriSpeech train-clean-100, tested on test-clean), and public corpora at the scale
-on which 85--100M speech encoders are usually trained or evaluated.}
+\input{generated/tab_data.tex}
+\caption{Data per task and study (St.). Hours: audio the model reads (CPC test: 53.5k windows of 1.28\,s). Tokens:
+encoder tokens, our front end being the tokeniser (80 log-mel bins per 10\,ms, two $3{\times}3$ stride-2 convolutions:
+one token per 40\,ms; the 20\,ms baselines give twice as many). Phoneme targets: 3.53M / 189k MFA ARPAbet phone tokens.}
 \label{tab:tasks}
 \end{table*}
 
 All data are public English corpora (Table~\ref{tab:tasks}): LibriSpeech \citep{panayotov2015librispeech}
-train-clean-100 with MFA alignments \citep{mcauliffe2017mfa}, CREMA-D \citep{cao2014cremad} and Speech Commands v2
-\citep{warden2018speech}, as 80-bin log-mel filterbanks (25\,ms window, 10\,ms hop) or 16\,kHz waveforms; no speaker,
-actor or held-out session crosses splits. For 85--102M encoders all tasks are small (at most 100\,h; 5.2k--85k
-labelled utterances or clips): fewer than one label per thousand encoder parameters at full rank, up to one per three
-adapter parameters at $r=8$. Larger corpora (Table~\ref{tab:tasks}, right) would test whether the redundancy holds
-when labels are plentiful; smaller hand-labelled ones suit the low-rank regime.
+with MFA alignments \citep{mcauliffe2017mfa}, CREMA-D \citep{cao2014cremad} and Speech Commands v2
+\citep{warden2018speech}, as 80-bin log-mel filterbanks (25\,ms window, 10\,ms hop) or 16\,kHz waveforms. In Study~A
+no speaker (phonemes), held-out session or actor crosses splits; Study~B keeps each baseline's split. For 85--102M
+encoders all tasks are small (at most 100\,h; 5.2k--85k labelled utterances or clips): fewer than one label per
+thousand encoder parameters at full rank. Larger public corpora would test whether the redundancy holds when labels
+are plentiful: TIMIT \citep{garofolo1993timit}, Buckeye \citep{pitt2005buckeye}, L2-ARCTIC \citep{zhao2018l2arctic}
+and IPAPack++ \citep{zhu2025zipa} for phones, VoxCeleb \citep{nagrani2017voxceleb,chung2018voxceleb2} for speakers,
+IEMOCAP, RAVDESS and MSP-Podcast \citep{busso2008iemocap,livingstone2018ravdess,busso2025msppodcast} for emotion, and
+MSWC and Fluent Speech Commands \citep{mazumder2021mswc,lugosch2019fsc} for keywords.
 
 \subsection{Study A: capacity and phonetic structure}
 \label{sec:studya}
 
-Study~A trains the two Conformers on the three Study~A tasks of Table~\ref{tab:tasks}: phone segments are classified
+Study~A trains the two Conformers on its three tasks (Table~\ref{tab:tasks}): phone segments are classified
 from the mean of the encoder frames inside them, and emotion adds F0 and voicing through a separate frozen branch.
 Each task runs head only, LoRA $r\in\{8,\dots,256\}$ and full rank, with the task loss alone or adding masked
 reconstruction \citep{liu2020mockingjay,liu2021tera}, VICReg \citep{bardes2022vicreg}, or both: 174 runs on seed 0,
@@ -427,14 +432,37 @@ the map inside the phone that falls in the band where acoustic phonetics places 
 back vowels.
 
 \textbf{Representations} (Study~B phonemes, every seed): the CTC head's input averaged per phone segment (30 training and
-30 test segments per phone), mapped by t-SNE after PCA to 50 dimensions and scored by the 10-nearest-neighbour (kNN)
-accuracy of test against training segments. Numbers are means over a cell's seeds (ViT $r8$, $r32$, $r64$: two, seed-0 checkpoints lost); figures
+30 test segments per phone), mapped by t-SNE after PCA to 50 dimensions and scored by the 10-nearest-neighbour (kNN, cosine)
+accuracy of test against training segments, for the phone and for its manner (all phones), place and voicing
+(consonants), with chance from shuffled training labels. Numbers are means over a cell's seeds (ViT $r8$, $r32$, $r64$: two, seed-0 checkpoints lost); figures
 show seed~0 (else seed~1).
 
 \textbf{Activation-only control.} Below full rank the front end is frozen, so a map could merely pass the spectrum
 through. The control drops the gradient and keeps the activation: HiResCAM with the gradient set to one, and the
 activation's magnitude over channels (the patch projections are linear, so their activations are signed), on the same
 items, alignment and normalisation.
+
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lP{4.95cm}rl@{}}
+\toprule
+ & Experiment & Runs & Tests\\
+\midrule
+E1 & Study~A sweep: both Conformers, 3 tasks, head to full rank, 4 training conditions on seed 0, base on seeds
+1--2 (\S\ref{sec:studya}) & 270 & H1, H3\\
+E2 & Study~A error structure and F1 per manner class (E1 models, 3 seeds) & -- & H2\\
+E3 & Study~B matched sweep: 5 encoders, 4 tasks, 8 capacities, 3 seeds; 9 planned Holm tests per task and Conformer
+& 480 & H1, H3, H4\\
+E4 & Head-to-heads on HuBERT's convolutions (phonemes) and ViT's patches (emotion, keywords) & 108 & H4\\
+E5 & t-SNE and 10-NN of phones, manner, place, voicing (E3 phoneme models) & -- & H2\\
+E6 & Average CAMs, cue-band enrichment, activation-only control (E3 phoneme models) & -- & H5\\
+E7 & Follow-ups removing protocol asymmetries (Limitations) & 136 & H4\\
+\bottomrule
+\end{tabular}
+\caption{Section summary: experiments (E) and the hypotheses they test; 14 stalled runs were replaced by fresh seeds.}
+\label{tab:experiments}
+\end{table}
 
 % ================================================================ 5 RESULTS
 \section{Results}
@@ -459,9 +487,8 @@ in a quarter of a million weights. Masked reconstruction and VICReg change $r=25
 alone undo the random encoder's temporal smoothing (block-4 frame cosine .91 $\to$ .18).
 
 The utterance-level tasks saturate at the smallest rank: speaker identification in a new session reaches 94.5\% of
-full rank at $r=8$ (patch 96.1\%) and matches it at $r=256$, and emotion stays at 90--97\%. The speaker ceiling of
-about .8 is a session shift in the long-term spectrum: an oracle swap to the training-session spectrum lifts
-$r=256$ and full rank from .82 to .93--.96, and five enrolment utterances lift every model to .98--1.0.
+full rank at $r=8$ (patch 96.1\%) and matches it at $r=256$, and emotion stays at 90--97\%. Its ceiling of about
+.8 is a session shift in the long-term spectrum: swapping in the training session's spectrum gives .93--.96.
 
 \subsection{What rank buys phonetically}
 \label{sec:res-phonetic}
@@ -480,9 +507,8 @@ $r=8$ on, 62\% of errors keep it, against 23\% by chance. \textbf{Capacity buys 
 .38 ($r=8$) to .45 ($r=256$) and .54 (full rank), while voicing falls to near chance (.54 vs.\ .50) as the remaining confusions become
 voicing pairs (/d/--/t/, /z/--/s/) and reduced vowels. Errors stay articulatorily close at every capacity (PanPhon
 distance .14--.16 against .24), and the feature error per token falls from .063 (head only) to .027 ($r=8$) and .009
-(full rank). Per manner class, the share of full-rank F1 at $r=8$ and $r=256$ is 83$\to$91\% for stops, 83$\to$90\% for
-affricates, 85$\to$91\% for vowels, 85$\to$92\% for nasals, 87$\to$93\% for fricatives and 91$\to$95\% for liquids:
-vowels and affricates stay among the lowest in F1, and stops are no more rank-hungry than vowels.
+(full rank). Per manner class, $r=8$ reaches 83--91\% of full-rank F1 and $r=256$
+90--95\%: stops (83$\to$91\%) are no more rank-hungry than vowels (85$\to$91\%), which stay among the lowest in F1.
 
 \subsection{Parameter-matched comparison}
 \label{sec:res-protocol}
@@ -521,7 +547,7 @@ emotion wins, which rest on pitch; two more seeds per side turn two ties into wi
 within 0.4 points.
 
 Task dependence holds here too: at $r=8$ the log-mel Conformer reaches 92--94\% of full-rank accuracy on speaker
-identification, emotion and keywords, but 71\% on phonemes ($1-\text{PER}$). On emotion every
+identification, emotion and keywords, but 71\% on phonemes ($1-\text{PER}$; 84\% at $r=256$). On emotion every
 baseline is worse at full rank than with adapters (HuBERT .407$\to$.392, TERA .483$\to$.400, ViT .510$\to$.457);
 the Conformers gain (.600$\to$.648) only with their pitch channels (without: .639$\to$.630; patch .618$\to$.594).
 
@@ -596,50 +622,76 @@ and for nasals $2.09\pm.04$ times below 0.5\,kHz; the frozen front end's activat
 2.8-fold in every group and model (/s z/: 2.5--2.8; patch $3.99\pm.21$ vs.\ 1.59, ViT $3.95\pm.06$ vs.\ 1.39). The
 activation is also flat in time (3\% inside the phone, against 28--44\%). Per phone, 85\% of the head-only profile
 of /s/ lies at 4--8\,kHz against 45\% of the activation's, and 61\% vs.\ 25\% of /m/ below 0.5\,kHz; /iy/ is the exception,
-its head-only map peaking at F1. Enrichment falls with capacity (log-mel /s z/: 4.96 at head
-only, 4.06 to 3.62 under LoRA, 2.76 at full rank).
+its head-only map peaking at F1. Enrichment falls with capacity (Fig.~\ref{fig:cues}d).
 
 \textbf{Representations organise by manner first and by phone only at full rank} (Fig.~\ref{fig:tsne}). The
 head-only Conformer's segments barely group (kNN .21). From $r=8$ on they arrange by manner: vowels, fricatives,
 nasals and stops separate, while the phones of a class intermix (kNN .55 at $r=8$, .68 at $r=256$; s.d.\ $\le.01$); only
 full rank forms phone clusters (.90). Every architecture shows this progression at lower levels (full rank:
 baselines .75--.84, Conformers .89--.90). HuBERT's LoRA runs stay at .20--.25, at head-only level
-(.06--.08) in the 7 of 18 whose test loss diverged.
+(.06--.08) in the 7 of 18 whose test loss diverged. Scored on articulatory labels, the same kNN repeats Study~A's
+order: at $r=8$ manner (.80) and voicing (.85) are within .15 and .11 of full rank (.95, .96), place (.70) is .26
+below it (chance .31, .59, .24; s.d.\ $\le.02$; patch alike).
 
 \textbf{HiResCAM localises the phone in every model} (Figs.~\ref{fig:cam-lm}--\ref{fig:cam-vit}): 34\% of the log-mel
 Conformer's head-only map falls inside the phone ($\pm20$\,ms), 28\% of the patch Conformer's and 44\% of ViT's
 (s.d.\ $\le1$ point), and
 17--25\% at full rank.
 
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lP{5.5cm}ll@{}}
+\toprule
+ & Result & From & For\\
+\midrule
+R1 & 0.26\% of the encoder trained recovers 85.5\% of full-rank phoneme macro-F1, 8.2\% recovers 92\% (CTC:
+84\% of $1-$PER) & E1, E3 & H1\\
+R2 & At $r=8$ speaker, emotion, keywords reach 92--96\% of full rank; phonemes 85\% (segments), 71\% (CTC) & E1, E3 &
+H3\\
+R3 & Errors keep voicing from head only (68\% vs.\ 50\%), manner from $r=8$ (62\% vs.\ 23\%), place with capacity
+(.38$\to$.54); classes gain alike (83--91\% at $r=8$) & E2 & H2\\
+R4 & Manner groups from $r=8$, phones only at full rank (10-NN .55, .90); place lags most at $r=8$ (.70 vs.\ .95) &
+E5 & H2\\
+R5 & All 45 planned comparisons won with either front end; per rank 85 and 86 of 90, ties only with TERA & E3 & H4\\
+R6 & On HuBERT's convolutions our blocks cut LoRA-block PER by .283 (.165 with LoRA on them); 6 of 6 wins on ViT's
+patches & E4 & H4\\
+R7 & Equal protocols cost only 3 log-mel head-only emotion wins (pitch); more seeds turn 2 of 9 ties into wins & E7 &
+H4\\
+R8 & Low-capacity maps: 1.3--2.8$\times$ the activation's cue-band enrichment, 28--44\% inside the phone (activation:
+3\%); /iy/ peaks at F1 & E6 & H5\\
+\bottomrule
+\end{tabular}
+\caption{Section summary: results (R), the experiments they come from and the hypotheses they bear on.}
+\label{tab:results}
+\end{table}
+
 % ================================================================ 6 CONCLUSION
 \section{Conclusion}
 \label{sec:conclusion}
 
-\textbf{RQ1, redundancy threshold: H1 is supported, with a large margin.} Training 0.26\% of the encoder recovers
-85.5\% of full-rank phoneme macro-F1, and 8.2\% recovers 92\% (\S\ref{sec:res-capacity}, Fig.~\ref{fig:studya});
-the proposal expected 80\% from 20\%. The encoder is thus overparameterized about 390-fold for 85\% of the task;
-returns diminish with each doubling of the rank, as a low intrinsic dimension predicts.
+A frozen random Conformer is heavily overparameterized for phonetic categorisation (Table~\ref{tab:verdicts}):
+training 0.26\% of it recovers 85\% of full-rank phoneme macro-F1, with voicing, manner and place bought in that order.
+Usable overparameterization is not a property of parameter count alone: at matched size, data and protocol, a
+shallow, wide, convolution-augmented random encoder is the better substrate, through its blocks.
 
-\textbf{RQ2, phonetic properties: H2 is supported for properties, not for classes.} Voicing comes free with the random
-encoder, manner with the first adapters, place with capacity (Fig.~\ref{fig:errors}), and errors stay
-articulatorily close. Phone classes, however, gain at similar rates (83--91\% of full rank at $r=8$): stops are no
-more rank-hungry than vowels, which stay among the hardest at every rank.
-
-\textbf{RQ3, task dependence: H3 is supported.} At $r=8$, speaker identity, emotion and keywords reach 92--96\% of
-full rank in both studies, while phonemes reach 85\% (segments) or 71\% (CTC) and gain up to full rank (\S\ref{sec:res-capacity}, \S\ref{sec:res-protocol}).
-
-\textbf{RQ4, architecture dependence: H4 is supported.} With matched size, data and budget, and
-baselines training 2.25 times the adapters, the Conformer wins all 45 pre-specified comparisons with
-either front end, without a significant loss (Table~\ref{tab:planned}; 42 for log-mel without pitch). The head-to-heads show that the advantage
-belongs to the Conformer blocks (Table~\ref{tab:h2h}); neither main Conformer ever stalled. Usable overparameterization is
-not a property of parameter count alone: a shallow, wide, convolution-augmented random encoder is a better substrate
-for low-rank training than 12-layer Transformers on waveform, frame or patch input.
-
-\textbf{RQ5, input evidence: H5 is supported.} Low-capacity HiResCAM maps concentrate in each phone group's cue band at
-1.3--2.8 times the enrichment of the frozen front end's activation (/s z/: 2.5--2.8) in every seed, and they localise in time where the activation
-does not (Figs.~\ref{fig:cues} and \ref{fig:cam-lm}--\ref{fig:cam-vit}); /iy/ is the exception, leaning on F1.
-
-Speech encoders are heavily overparameterized for phonetic categorisation, given the right random substrate.
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lP{5.6cm}l@{}}
+\toprule
+ & Verdict & Evidence\\
+\midrule
+H1 & Supported with a wide margin (85.5\% at 0.26\% trained) & R1\\
+H2 & Supported for properties, not for classes & R3, R4\\
+H3 & Supported in both studies & R1, R2\\
+H4 & Supported, also on the baselines' input systems and protocols & R5--R7\\
+H5 & Supported, /iy/ excepted & R8\\
+\bottomrule
+\end{tabular}
+\caption{Section summary: verdict on each hypothesis.}
+\label{tab:verdicts}
+\end{table}
 
 % ================================================================ LIMITATIONS
 \section*{Limitations}
@@ -662,7 +714,9 @@ Conformer side was trained with the two auxiliary losses, which changed Study~A 
 \textbf{Statistics.} Three seeds per cell detect large effects only. Two more seeds per side on the nine ties with TERA-20ms (28 runs) turned two into wins (log-mel speaker identification at $r=256$, patch keywords at $r=16$) and left seven within 0.4 points; as seeds were added only where tests tied, which favours rejection, the tables keep the three-seed verdicts. Further, 14 stalled runs were replaced on fresh seeds by a
 fixed rule, which could hide instability in the baselines and the head-to-head Conformers (we report stall rates;
 keeping them would turn 6 planned wins into ties).
-\textbf{Scope.} English read and acted speech, one encoder size, one adapter placement; the emotion protocol shares
+\textbf{Scope.} The proposal's pre-trained POWSM comparison, IPA and articulatory-feature heads, and adapter SVD
+were not run (HuBERT Base pre-trained on the same 100\,h is the pre-trained reference). English read and acted speech,
+one encoder size, one adapter placement; the emotion protocol shares
 actors between splits, as the published baseline did. \textbf{Attribution.} The maps shown come from one seed (the numbers
 from all), from the front end's output only, and from up to 300 segments per phoneme.
 

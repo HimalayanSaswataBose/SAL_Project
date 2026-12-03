@@ -1,0 +1,104 @@
+{
+ "A/Phoneme": {
+  "train": {
+   "items": 3528037,
+   "utterances": 28538,
+   "hours": 100.58649631944445,
+   "tokens": 9008138,
+   "phone_tokens": 3528037
+  },
+  "test": {
+   "items": 189327,
+   "utterances": 2620,
+   "hours": 5.403466840277778,
+   "tokens": 482190,
+   "phone_tokens": 189327
+  }
+ },
+ "A/Speaker": {
+  "train": {
+   "items": 15465,
+   "utterances": 15465,
+   "hours": 54.364353124999994,
+   "tokens": 4868615
+  },
+  "test": {
+   "items": 4180,
+   "utterances": 4180,
+   "hours": 14.788980642361114,
+   "tokens": 1324490
+  }
+ },
+ "A/Emotion": {
+  "train": {
+   "items": 5801,
+   "utterances": 5801,
+   "hours": 4.091439704861111,
+   "tokens": 358646
+  },
+  "test": {
+   "items": 820,
+   "utterances": 820,
+   "hours": 0.5771003472222221,
+   "tokens": 50573
+  }
+ },
+ "B/Phoneme": {
+  "train": {
+   "items": 28538,
+   "utterances": 28538,
+   "hours": 100.58649631944445,
+   "tokens": 9008138,
+   "phone_tokens": 3528037
+  },
+  "test": {
+   "items": 2620,
+   "utterances": 2620,
+   "hours": 5.403466840277778,
+   "tokens": 482190,
+   "phone_tokens": 189327
+  }
+ },
+ "B/Speaker": {
+  "train": {
+   "items": 20547,
+   "utterances": 20547,
+   "hours": 72.51387960069444,
+   "tokens": 6494077
+  },
+  "test": {
+   "items": 53548,
+   "utterances": 5708,
+   "hours": 19.03928888888889,
+   "tokens": 1659988
+  }
+ },
+ "B/Emotion": {
+  "train": {
+   "items": 5206,
+   "utterances": 5206,
+   "hours": 3.6731425173611116,
+   "tokens": 321997
+  },
+  "test": {
+   "items": 1117,
+   "utterances": 1117,
+   "hours": 0.7904154513888889,
+   "tokens": 69284
+  }
+ },
+ "B/Keywords": {
+  "train": {
+   "items": 84843,
+   "utterances": 84843,
+   "hours": 23.113013559027774,
+   "tokens": 1914148
+  },
+  "test": {
+   "items": 11005,
+   "utterances": 11005,
+   "hours": 3.0046634375,
+   "tokens": 248825
+  }
+ }
+}
