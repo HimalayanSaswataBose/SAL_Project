@@ -428,6 +428,8 @@ without stalled runs.}
 \textbf{\loss\ Emotion leans on pitch.} Without the Conformers' pitch channels, the log-mel head-only wins become ties.\\[0.8mm]
 \textbf{\loss\ Unstable random baselines.} ViT-20ms stalled in 17\% of phoneme runs; 7 of 18 HuBERT LoRA runs
 diverged.\\[0.8mm]
+\textbf{\loss\ Little data for large models.} The tasks offer at most 100\,h of labelled audio (5.2k--85k utterances
+or clips) for 85--102M-parameter encoders: fewer than one label per thousand parameters at full rank.\\[0.8mm]
 \textbf{\loss\ Scope.} English read and acted speech, one encoder size, one adapter placement; three seeds detect only
 large effects.}
 \end{column}
